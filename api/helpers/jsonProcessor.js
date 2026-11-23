@@ -735,7 +735,7 @@ module.exports = {
 
 async function checkAccessPolicy(ctx, policyStr, resource) {
     const checkArr = policyStr.split(":");
-    if(checkArr.length<2) checkArr.unsift("rbac");
+    if(checkArr.length<2) checkArr.unshift("rbac");
 
     switch(checkArr[0]) {
         case "abac":
