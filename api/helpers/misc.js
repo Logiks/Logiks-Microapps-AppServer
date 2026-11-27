@@ -231,9 +231,11 @@ global._replaceCtx = async function(text, ctx, strict = true) {
 
   var newMeta = await ENV.fetchEnvInfo(ctx?.meta || {});
   // Request params first, so they can never replace a trusted session / system value
-  newMeta = _.extend({}, ctx?.params || {}, newMeta);
+  // TMP_* values come only from the session, never from the request
+  const params = SESSVAR.stripKeys(ctx?.params);
+  newMeta = _.extend({}, params, newMeta);
 
-  return _replace(text, _.extend({}, ctx?.params || {}, ctx?.meta || {}, newMeta), strict);
+  return _replace(text, _.extend({}, params, SESSVAR.stripKeys(ctx?.meta), newMeta), strict);
 }
 
 global._replace = function(text, data, strict = true) {

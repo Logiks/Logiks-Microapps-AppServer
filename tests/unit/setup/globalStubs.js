@@ -25,6 +25,9 @@ global.CONFIG = global.CONFIG || Object.assign(
 	require("../../../system.json")
 );
 
+// auth.service.js and _replaceCtx use the session variable helper; it touches no globals until called
+global.SESSVAR = global.SESSVAR || require("../../../api/helpers/sessvar");
+
 // auth.service.js wires a Redis error listener on `_CACHE.getRedisInstance()`
 // at require time. A fake stub is enough to satisfy that shape without a
 // live Redis connection.

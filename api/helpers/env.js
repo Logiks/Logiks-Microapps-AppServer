@@ -149,7 +149,7 @@ async function generateEnvObj(metaInfo) {
     if(!metaInfo) metaInfo = {};
     // console.log("Generating Environment Object for Meta Info", metaInfo);
 
-    if(metaInfo['META_PROCESSED'] && moment().unix() - metaInfo['META_PROCESSED'] < 300) return metaInfo; // Return cached info if less than 5 minutes old
+    if(metaInfo['META_PROCESSED'] && moment().unix() - metaInfo['META_PROCESSED'] < 300) return await SESSVAR.apply(metaInfo); // Return cached info if less than 5 minutes old, with fresh session variables
 
     var newMeta = _.cloneDeep(metaInfo);
 
@@ -245,5 +245,6 @@ async function generateEnvObj(metaInfo) {
 
     // console.log("META_INFO", newMeta);
 
-    return newMeta;
+    //Temporary session variables (TMP_*)
+    return await SESSVAR.apply(newMeta);
 }

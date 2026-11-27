@@ -717,6 +717,7 @@ module.exports = {
 				}
 				if(!freshUser || freshUser.blocked === "true") {
 					await authRedis.del(`user:${stored.sessionId}`);
+					await SESSVAR.destroy(stored.sessionId);
 					await log_login_error({
 						"guid": userInfo.guid,
 						"userId": userInfo.userId,
@@ -727,6 +728,9 @@ module.exports = {
 				userInfo = await generateUserMap(freshUser, geolocation, ctx.meta.remoteIP, ctx.meta.appInfo.appid);
 
 				const token = await this.issueTokensForUser(userInfo, ctx.meta.remoteIP, deviceType, ctx);
+
+				// Temporary session variables move to the new session
+				await SESSVAR.transfer(stored.sessionId, jwt.decode(token.refreshToken).jti.replace("ref:", ""));
 
 				// The old session record only lives on for a short grace period (requests already in flight with the old access token)
 				await authRedis.expire(`user:${stored.sessionId}`, 60);
@@ -763,6 +767,7 @@ module.exports = {
 						if (payload.type === "refresh" && payload.jti) {
 							await authRedis.del(`refresh:${payload.jti}`);
 							await authRedis.del(`user:${payload.jti.replace("ref:", "")}`);
+							await SESSVAR.destroy(payload.jti.replace("ref:", ""));
 						}
 					} catch (e) {
 						// ignore
@@ -784,6 +789,7 @@ module.exports = {
 									ttlSec
 								);
 							}
+							await SESSVAR.destroy(payload.jti.replace("acc:", ""));
 						}
 					} catch (e) {
 						// ignore
@@ -824,6 +830,7 @@ module.exports = {
 					for (const jti of refreshJtis) {
 						await authRedis.del(`refresh:${jti}`);
 						await authRedis.del(`user:${jti.replace("ref:", "")}`);
+						await SESSVAR.destroy(jti.replace("ref:", ""));
 					}
 				}
 

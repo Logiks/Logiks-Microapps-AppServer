@@ -152,6 +152,15 @@ Where-values are escaped when they are built into SQL, including values substitu
 - **`simulateRule(conditions, actions, facts, debug)`** / **`simulateGroup(rules, facts, debug)`** — dry-run rules without loading them from the database.
 - **`listRules(filter)`** — list defined rules.
 
+### `SESSVAR` — temporary session variables ([sessvar.js](../api/helpers/sessvar.js))
+
+Values that live only as long as the login session. They are kept in Redis (`sessvars:<sessionId>`), not in `lgks_environment`, and are usable in queries as `#TMP_NAME#`.
+
+- **`set(ctx, name, value)`** — store a string, number or boolean (saved as a string). The `TMP_` prefix is added and the name upper-cased. Returns `false` without a live login session, for an unusable name, a value over 1000 characters, or a 51st variable. S2S and time-limited tokens and auto jobs have no login session.
+- **`get(ctx, name, defaultValue=null)`** / **`getAll(ctx)`** — read one / all. **`remove(ctx, name)`** / **`clear(ctx)`** — delete one / all.
+
+They are removed on logout and logout-all, carried over on token refresh, and expire with the session. `TMP_*` keys arriving in request params or meta are discarded during replacement. Set them from server code; do not use a client-supplied value for access control.
+
 ### `TEMPLATES` — template rendering ([templates.js](../api/helpers/templates.js))
 
 - **`loadTemplate(templateCode, data, ctx)`** — load and render a stored template by code.
