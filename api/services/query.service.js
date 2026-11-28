@@ -65,8 +65,8 @@ module.exports = {
 					}
 				}
 
-				const sqlQuery = await QUERY.parseQuery(queryObj, ctx.params.filter, _.extend({}, ctx.params, ctx.meta));
-				var sqlQueryCount = await QUERY.parseQuery(queryObjCount, ctx.params.filter, _.extend({}, ctx.params, ctx.meta));
+				const sqlQuery = await QUERY.parseQuery(queryObj, ctx.params.filter, _.extend({}, _.omit(ctx.params, ["sessionId", "user"]), ctx.meta));
+				var sqlQueryCount = await QUERY.parseQuery(queryObjCount, ctx.params.filter, _.extend({}, _.omit(ctx.params, ["sessionId", "user"]), ctx.meta));
 				sqlQueryCount = prepareCountQuery(sqlQueryCount);
 
 				const dbkey = queryObj.dbkey?queryObj.dbkey:(ctx.params.dbkey?ctx.params.dbkey:"appdb");
@@ -129,7 +129,7 @@ module.exports = {
 					}
 				}
 
-				const sqlQuery = await QUERY.parseQuery(ctx.params.query, ctx.params.filter, _.extend({}, ctx.params, ctx.meta));
+				const sqlQuery = await QUERY.parseQuery(ctx.params.query, ctx.params.filter, _.extend({}, _.omit(ctx.params, ["sessionId", "user"]), ctx.meta));
 
 				return {
 					"QUERY": sqlQuery
@@ -190,7 +190,7 @@ module.exports = {
 					}
 				}
 
-				const sqlQuery = await QUERY.parseQuery(queryObj, ctx.params.filter, _.extend({}, ctx.params, ctx.meta));
+				const sqlQuery = await QUERY.parseQuery(queryObj, ctx.params.filter, _.extend({}, _.omit(ctx.params, ["sessionId", "user"]), ctx.meta));
 
 				return {
 					"query": queryObj,
@@ -312,8 +312,8 @@ module.exports = {
 					}
 				}
 
-				const sqlQuery = await QUERY.parseQuery(queryObj, ctx.params.filter, _.extend({}, ctx.params, ctx.meta));
-				var sqlQueryCount = await QUERY.parseQuery(queryObjCount, ctx.params.filter, _.extend({}, ctx.params, ctx.meta));
+				const sqlQuery = await QUERY.parseQuery(queryObj, ctx.params.filter, _.extend({}, _.omit(ctx.params, ["sessionId", "user"]), ctx.meta));
+				var sqlQueryCount = await QUERY.parseQuery(queryObjCount, ctx.params.filter, _.extend({}, _.omit(ctx.params, ["sessionId", "user"]), ctx.meta));
 				sqlQueryCount = prepareCountQuery(sqlQueryCount);
 				
 				const dbkey = queryObj.dbkey?queryObj.dbkey:(ctx.params.dbkey?ctx.params.dbkey:"appdb");

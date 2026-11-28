@@ -220,14 +220,14 @@ Policy decision point for `{subject, resource, action, environment}` requests; p
 - **`getUserInfo(userid, where={}, more=false, callback)`** — fetch a user's profile. **`listUsers(whereCond, callback)`** — list users.
 - **`verifyUser(userid, password, appId)`** — verify credentials. **`updateUserPassword(guid, userid, password, oldPassword=null)`** — set a new password. Pass `oldPassword` for self-service changes (`/api/me/updatepass` always does) and it is checked first, failing with `INVALID_PASSWORD`; leave it `null` only for admin resets.
 - **`findOrCreateFederatedUser(federatedData, federatedSource)`** — get or create a user from SSO data.
-- **`getUserData(sessionId, ctx)`** — session-bound user data. **`getUserAvatar(avatar, avatar_type)`** — resolve an avatar.
+- **`getUserScopes(guid, userid)`** — the user's data scopes from `lgks_scopes` as `{scopeid: value}`. **`getUserData(sessionId, ctx)`** — session-bound user data. **`getUserAvatar(avatar, avatar_type)`** — resolve an avatar.
 - **`hasMFA(guid, userid)`** — whether MFA is enabled. **`generateMFASecret(guid, userid, mfaType=false)`** — create an MFA secret.
 - **`generateTOTPCode(guid, userid, userInfo, remoteIP, deviceType, geolocation)`** — issue a TOTP/OTP challenge and return its `identifier`. `otp` codes are random digits of `mfa.mfa_length` (default 6). The code is only generated here; delivery over email/SMS/WhatsApp is not implemented yet.
 - **`valiateOTPCode(otpIdentifier, otpCode)`** — returns the user the challenge was issued for, or `false`. A correct code is consumed (one use), and after 5 wrong attempts the challenge is discarded. `totp` codes are accepted for the current and adjacent 60-second windows.
 
 ### `ENV` — environment variables ([env.js](../api/controllers/env.js))
 
-- **`getEnvVariable(ctx, varName, defaultValue=null)`** — read one variable. **`getEnvModule(ctx, moduleName)`** — a module's variables. **`fetchEnvByNature(ctx, nature)`** — variables by nature (`backend`/`frontend`). **`fetchEnvInfo(metaInfo)`** — assemble env for a request.
+- **`getEnvVariable(ctx, varName, defaultValue=null)`** — read one variable. **`getEnvModule(ctx, moduleName)`** — a module's variables. **`fetchEnvByNature(ctx, nature)`** — variables by nature (`backend`/`frontend`). **`fetchEnvInfo(metaInfo)`** — assemble env for a request. `SESS_*` and `USERID` are always built by the server; any supplied in `metaInfo` are discarded. **`stripTrustedKeys(obj)`** — remove those keys from request input. API key, S2S and time-limited token calls have no login session, so only the identity values (`SESS_GUID`, `SESS_USER_ID`, `SESS_TENANT_ID`, `SESS_USER_NAME`, `SESS_PRIVILEGE_NAME`, `SESS_ROLE_LIST`) are filled. Without a privilege id, `SESS_PRIVILEGE_ID` is `999999` (least privileged). `SESS_ROLE_LIST` renders as `a,b`; match it with `FIND_IN_SET(col, '#SESS_ROLE_LIST#')`.
 - **`registerEnvVariable(ctx, module, varName, varValue, varParams={}, varNature='backend')`** — create a variable.
 - **`updateEnvVariable(ctx, varCode, varValue, varParams={}, varNature='backend', varPrivilege='admin')`** — update one. **`deleteEnvVariable(ctx, varCode)`** — delete one.
 - **`importEnvVariables(ctx, module, envList)`** — bulk import. **`loadEnvironment()`** / **`reloadEnvironment()`** — (re)load from `lgks_environment`.

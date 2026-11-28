@@ -24,12 +24,8 @@ module.exports = {
 				fullPath: "/api/scopes"
 			},
 			async handler(ctx) {
-				const userInfo = await USERS.getUserInfo(ctx.meta.user.userId, {
-					guid: ctx.meta.user.guid,
-					blocked: "false",
-					// scopeid: ctx.params.scopeid || "default"
-				});
-				if(userInfo.scopes[ctx.params.scopeid]) return userInfo.scopes[ctx.params.scopeid];
+				const scopes = await USERS.getUserScopes(ctx.meta.user.guid, ctx.meta.user.userId);
+				if(scopes[ctx.params.scopeid]) return scopes[ctx.params.scopeid];
 				else return {};
 			}
 		},

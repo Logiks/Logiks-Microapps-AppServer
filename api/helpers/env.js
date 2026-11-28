@@ -4,6 +4,15 @@
 
 var ENVIRONMENTS = {};
 
+//Objects built here, with the time they were built. Held outside the object, so a request can never mark itself as processed
+const PROCESSED = new WeakMap();
+
+//Keys only this helper may produce
+const TRUSTED_KEYS = /^(SESS_|USERID$|META_PROCESSED$)/;
+
+//Lower privilege ids are more privileged (see ADMIN_PRIVILEGE_RANGE), so a missing one must never be blank: '' <= 5 is true in SQL
+const NO_PRIVILEGE_ID = 999999;
+
 module.exports = {
 
     initialize : async function() {
@@ -139,6 +148,11 @@ module.exports = {
         return defaultValue;
     },
 
+    //Drops keys which only this helper may produce, from anything that could carry request input
+    stripTrustedKeys: function(obj) {
+        return stripTrustedKeys(obj);
+    },
+
     //metaInfo = ctx.meta
     fetchEnvInfo: async function(metaInfo) {
         return await generateEnvObj(metaInfo);
@@ -149,14 +163,20 @@ async function generateEnvObj(metaInfo) {
     if(!metaInfo) metaInfo = {};
     // console.log("Generating Environment Object for Meta Info", metaInfo);
 
-    if(metaInfo['META_PROCESSED'] && moment().unix() - metaInfo['META_PROCESSED'] < 300) return await SESSVAR.apply(metaInfo); // Return cached info if less than 5 minutes old, with fresh session variables
+    const processedOn = PROCESSED.get(metaInfo);
+    if(processedOn && moment().unix() - processedOn < 300) {
+        // Return cached info if less than 5 minutes old, with fresh session variables
+        const cachedMeta = await SESSVAR.apply(metaInfo);
+        PROCESSED.set(cachedMeta, processedOn);
+        return cachedMeta;
+    }
 
-    var newMeta = _.cloneDeep(metaInfo);
+    var newMeta = stripTrustedKeys(_.cloneDeep(metaInfo));
 
-    if(newMeta?.sessionId) {
-        const newUser = await USERS.getUserData(newMeta.sessionId);
-        //newUser==false
-        newMeta["SESS_LOGIN_TIME"] = newMeta?.user?.timestamp || moment().format("YYYY-MM-DD HH:mm:ss");
+    if(newMeta?.sessionId || newMeta?.user) {
+        //API keys, S2S and time limited tokens have no login session, only the verified identity of the request
+        const newUser = (newMeta.sessionId ? await USERS.getUserData(newMeta.sessionId) : userFromIdentity(newMeta.user)) || {};
+        newMeta["SESS_LOGIN_TIME"] = newUser.timestamp || moment().format("YYYY-MM-DD HH:mm:ss");
 
         newMeta["SESS_GUID"] = newUser.guid;
         newMeta["SESS_USER_ID"] = newUser.userId;
@@ -177,9 +197,9 @@ async function generateEnvObj(metaInfo) {
         newMeta["SESS_ACCESS_NAME"] = newUser.access?.name;
         newMeta["SESS_ACCESS_SITES"] = newUser.access?.sites;
         
-        newMeta["SESS_PRIVILEGE_ID"] = newUser.privilege?.id;
-        newMeta["SESS_PRIVILEGE_NAME"] = newUser.privilege?.name;
-        newMeta["SESS_PRIVILEGE_HASH"] = newUser.privilege?.hash;
+        newMeta["SESS_PRIVILEGE_ID"] = newUser.privilege?.id || newUser.privilege_details?.id;
+        newMeta["SESS_PRIVILEGE_NAME"] = newUser.privilege?.name || newUser.privilege_details?.name;
+        newMeta["SESS_PRIVILEGE_HASH"] = newUser.privilege?.hash || newUser.privilege_details?.hash;
 
         newMeta["SESS_GROUP_ID"] = newUser.group?.id;
         newMeta["SESS_GROUP_NAME"] = newUser.group?.name;
@@ -205,6 +225,8 @@ async function generateEnvObj(metaInfo) {
         newMeta["SESS_GEOLOCATION"] = newMeta.geolocation?newMeta.geolocation:"0,0";
     }
 
+    if(!newMeta["SESS_PRIVILEGE_ID"]) newMeta["SESS_PRIVILEGE_ID"] = NO_PRIVILEGE_ID;
+
     newMeta["SESS_ACTIVE_SITE"] = newMeta?.appInfo?.appid || "-";
     newMeta["SESS_LOGIN_SITE"] = newMeta["SESS_ACTIVE_SITE"]
     newMeta["SESS_SITEID"] = newMeta["SESS_ACTIVE_SITE"]
@@ -220,7 +242,7 @@ async function generateEnvObj(metaInfo) {
     newMeta["SESS_CURRENT_MONTH_NAME"] = moment().format("MMMM");
     newMeta["SESS_CURRENT_TIME"] = moment().format("HH:mm:ss");
     newMeta["SESS_CURRENT_YEAR"] = moment().format("Y");
-    newMeta["SESS_DATE_YESTERDAY"] = moment().subtract(1, 'days').format("Y-M-D");
+    newMeta["SESS_DATE_YESTERDAY"] = moment().subtract(1, 'days').format("YYYY-MM-DD");
 
     newMeta["SESS_POLICY"] = {};
     
@@ -241,10 +263,34 @@ async function generateEnvObj(metaInfo) {
     loadVars(ENVIRONMENTS["global"]);
     if(envGuid) loadVars(ENVIRONMENTS[envGuid]);
 
-    newMeta['META_PROCESSED'] = moment().unix();
-
     // console.log("META_INFO", newMeta);
 
     //Temporary session variables (TMP_*)
-    return await SESSVAR.apply(newMeta);
+    const finalMeta = await SESSVAR.apply(newMeta);
+    PROCESSED.set(finalMeta, moment().unix());
+
+    return finalMeta;
+}
+
+//ctx.meta.user in the shape of a session record
+function userFromIdentity(user) {
+    return {
+        guid: user.guid || user.tenantId,
+        userId: user.userId,
+        tenantId: user.tenantId || user.guid,
+        username: user.username,
+        privilege: { name: user.privilege },
+        roles: user.roles
+    };
+}
+
+function stripTrustedKeys(obj) {
+    if(!obj || typeof obj !== "object") return {};
+
+    const isTrustedKey = (v, k) => TRUSTED_KEYS.test(String(k));
+    const clean = _.omitBy(obj, isTrustedKey);
+    //_replace() also looks inside .data for a key
+    if(clean.data && typeof clean.data === "object") clean.data = _.omitBy(clean.data, isTrustedKey);
+
+    return clean;
 }

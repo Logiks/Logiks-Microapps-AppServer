@@ -37,7 +37,7 @@ module.exports = {
         if(!sqlSource) sqlSource = [];
         else if(typeof sqlSource == "object" && !Array.isArray(sqlSource)) sqlSource = [sqlSource];
 
-        const tempDataLookup = _.extend({}, params, data, ctx?.params?ctx?.params:{}, ctx?.meta?ctx?.meta:{});
+        const tempDataLookup = _.extend(_.omit(_.extend({}, params, data, ctx?.params), ["sessionId", "user"]), ctx?.meta);
 
         var FINAL_DATA = {};
         for (let k = 0; k < sqlSource.length; k++) {

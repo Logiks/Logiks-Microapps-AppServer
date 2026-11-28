@@ -29,7 +29,6 @@ Any definition value may embed these; the runtime substitutes them per request:
 | `#SESS_USER_ID#` | Current user id |
 | `#SESS_GUID#` | Current tenant/user guid |
 | `#SESS_GROUP_NAME#` | User's group |
-| `#SESS_ACCESS_LEVEL#` | User's access level |
 | `#SESS_PRIVILEGE_ID#` | User's privilege id |
 | `#ADMIN_PRIVILEGE_RANGE#` | Privilege threshold for admin-level access |
 | `#REFID#` | The reference id of the current record |
@@ -240,7 +239,6 @@ Three ways to populate a selector, in increasing dynamism:
 "forcefill": {
   "guid": "#SESS_GUID#",
   "groupuid": "#SESS_GROUP_NAME#",
-  "access_level": "#SESS_ACCESS_LEVEL#",
   "privilegeid": "#SESS_PRIVILEGE_ID#"
 }
 ```

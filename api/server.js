@@ -134,7 +134,7 @@ function parseUpload(req, res, next) {
 														const fileFields = [...new Set(uploaded.map(f => f.fieldname))];
 
 														_.each(fileFields, function(field, k) {
-															if(!/^[A-Za-z0-9_]+$/.test(field) || RESERVED_META.includes(field)) return;
+															if(!/^[A-Za-z0-9_]+$/.test(field) || RESERVED_META.includes(field) || /^(SESS_|TMP_|META_|USERID$)/i.test(field)) return;
 
 															const file = uploaded.find(f => f.fieldname === field);
 															req.$ctx.meta[field] = file?.path.replace(BASE_UPLOAD_ROOT, "").replace(TEMP_UPLOAD_ROOT, "");
@@ -460,6 +460,12 @@ module.exports = {
 							},
 
 							onBeforeCall: async function (ctx, route, req, res) {
+								ctx.meta.$http = {
+									headers: req.headers,
+									query: req.query,
+									ip: req.socket.remoteAddress
+								};
+								
 								ctx.meta.headers = req.headers; 
 								ctx.meta.method = req.method; 
 								ctx.meta.__start = Date.now();
@@ -555,6 +561,12 @@ module.exports = {
 							},
 
 							onBeforeCall: async function (ctx, route, req, res) {
+								ctx.meta.$http = {
+									headers: req.headers,
+									query: req.query,
+									ip: req.socket.remoteAddress
+								};
+								
 								// ctx.meta.headers = req.headers; 
 								// ctx.meta.method = req.method; 
 								ctx.meta.__start = Date.now();
@@ -662,8 +674,14 @@ module.exports = {
 							},
 
 							onBeforeCall: async function (ctx, route, req, res) {
-								// 	// ctx.meta.headers = req.headers; 
-								// 	// ctx.meta.method = req.method; 
+								ctx.meta.$http = {
+									headers: req.headers,
+									query: req.query,
+									ip: req.socket.remoteAddress
+								};
+								
+								// ctx.meta.headers = req.headers; 
+								// ctx.meta.method = req.method; 
 								ctx.meta.__start = Date.now();
 								
 								const serverIP = req.socket.localAddress || req.connection.localAddress;
@@ -731,8 +749,14 @@ module.exports = {
 							},
 							
 							onBeforeCall: async function (ctx, route, req, res) {
-								// 	// ctx.meta.headers = req.headers; 
-								// 	// ctx.meta.method = req.method; 
+								ctx.meta.$http = {
+									headers: req.headers,
+									query: req.query,
+									ip: req.socket.remoteAddress
+								};
+								
+								// ctx.meta.headers = req.headers; 
+								// ctx.meta.method = req.method; 
 								ctx.meta.__start = Date.now();
 								
 								const serverIP = req.socket.localAddress || req.connection.localAddress;
@@ -845,6 +869,12 @@ module.exports = {
 							},
 
 							onBeforeCall: async function (ctx, route, req, res) {
+								ctx.meta.$http = {
+									headers: req.headers,
+									query: req.query,
+									ip: req.socket.remoteAddress
+								};
+								
 								ctx.meta.headers = req.headers; 
 								ctx.meta.method = req.method; 
 								ctx.meta.__start = Date.now();
@@ -971,6 +1001,12 @@ module.exports = {
 							},
 
 							onBeforeCall: async function (ctx, route, req, res) {
+								ctx.meta.$http = {
+									headers: req.headers,
+									query: req.query,
+									ip: req.socket.remoteAddress
+								};
+								
 								ctx.meta.headers = req.headers; 
 								ctx.meta.method = req.method; 
 								ctx.meta.__start = Date.now();
@@ -1126,6 +1162,12 @@ module.exports = {
 							},
 
 							onBeforeCall: async function (ctx, route, req, res) {
+								ctx.meta.$http = {
+									headers: req.headers,
+									query: req.query,
+									ip: req.socket.remoteAddress
+								};
+								
 								ctx.meta.headers = req.headers; 
 								ctx.meta.method = req.method; 
 								ctx.meta.__start = Date.now();
@@ -1289,6 +1331,12 @@ module.exports = {
 							},
 							
 							onBeforeCall: async function (ctx, route, req, res) {
+								ctx.meta.$http = {
+									headers: req.headers,
+									query: req.query,
+									ip: req.socket.remoteAddress
+								};
+								
 								ctx.meta.headers = req.headers; 
 								ctx.meta.method = req.method; 
 								ctx.meta.__start = Date.now();

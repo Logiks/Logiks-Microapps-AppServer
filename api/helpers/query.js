@@ -748,6 +748,7 @@ function sqlSafeData (data, escape = escapeLiteral) {
     return new Proxy(data, {
         get: (target, key) => {
             const v = target[key];
+            if(Array.isArray(v)) return v.map(a => typeof a === "string" ? escape(a) : a);
             return typeof v === "string" ? escape(v) : v;
         }
     });

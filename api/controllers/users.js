@@ -187,25 +187,7 @@ module.exports = {
                 userInfo.roles_list = [];
             }
 
-            try {
-                const userScopes = await _DB.db_selectQ("appdb", "lgks_scopes", "scopeid, scopes", {
-                    "blocked": "false",
-                    "guid": [["global", userInfo.guid], "IN"],
-                    "users": [userInfo.userid, "LIKE"],
-                }, {});
-                if(!userScopes.results) userScopes.results = [];
-                
-                userInfo.scopes = {};
-
-                _.each(userScopes.results, function(row, k) {
-                    try {
-                        userInfo.scopes[row.scopeid] = JSON.parse(row.scopes);
-                    } catch(e) {
-                    }
-                });
-            } catch(e) {
-                userInfo.scopes = [];
-            }
+            userInfo.scopes = await USERS.getUserScopes(userInfo.guid, userInfo.userid);
 
             delete userInfo.pwd;
             delete userInfo.pwd_salt;
@@ -221,6 +203,30 @@ module.exports = {
 
             return userInfo;
         }
+    },
+
+    //Data scopes of a user as {scopeid: value}, from lgks_scopes (global and the user's tenant)
+    getUserScopes: async function(guid, userid) {
+        const scopes = {};
+
+        try {
+            const userScopes = await _DB.db_selectQ("appdb", "lgks_scopes", "scopeid, scopes", {
+                "blocked": "false",
+                "guid": [["global", guid], "IN"],
+                "users": userid,
+            }, {});
+
+            _.each(userScopes?.results || [], function(row) {
+                try {
+                    scopes[row.scopeid] = JSON.parse(row.scopes);
+                } catch(e) {
+                }
+            });
+        } catch(e) {
+            console.error("User scopes could not be loaded", e.message);
+        }
+
+        return scopes;
     },
 
     verifyUser: async function(userid, password, appId) {
@@ -271,22 +277,7 @@ module.exports = {
                 userInfo.roles_list = [];
             }
 
-            try {
-                const userScopes = await _DB.db_selectQ("appdb", "lgks_scopes", "*", {
-                    "blocked": "false",
-                    "guid": [["global", userInfo.guid], "IN"],
-                    "id": userInfo.userid
-                }, {});
-                if(!userScopes.results) userScopes.results = [];
-                
-                userInfo.scopes = [];
-
-                _.each(userScopes.results, function(row, k) {
-                    userInfo.scopes = _.extend(userInfo.scopes, JSON.parse(row.scopes));
-                })
-            } catch(e) {
-                userInfo.scopes = [];
-            }
+            userInfo.scopes = await USERS.getUserScopes(userInfo.guid, userInfo.userid);
 
             delete userInfo.pwd;
             delete userInfo.pwd_salt;

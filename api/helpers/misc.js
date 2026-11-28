@@ -231,11 +231,11 @@ global._replaceCtx = async function(text, ctx, strict = true) {
 
   var newMeta = await ENV.fetchEnvInfo(ctx?.meta || {});
   // Request params first, so they can never replace a trusted session / system value
-  // TMP_* values come only from the session, never from the request
-  const params = SESSVAR.stripKeys(ctx?.params);
-  newMeta = _.extend({}, params, newMeta);
+  // SESS_* and TMP_* values come only from the server, never from the request
+  const params = ENV.stripTrustedKeys(SESSVAR.stripKeys(ctx?.params));
+  const meta = ENV.stripTrustedKeys(SESSVAR.stripKeys(ctx?.meta));
 
-  return _replace(text, _.extend({}, params, SESSVAR.stripKeys(ctx?.meta), newMeta), strict);
+  return _replace(text, _.extend({}, params, meta, newMeta), strict);
 }
 
 global._replace = function(text, data, strict = true) {
@@ -256,13 +256,14 @@ global._replace = function(text, data, strict = true) {
           return result;
       }
       if(!data.data) data.data = {};
-      const value = data[key] || data?.data[key];
+      const isBlank = (v) => v === undefined || v === null || v === "";
+      const value = isBlank(data[key]) ? data?.data[key] : data[key];
 
       // %...% is also the SQL LIKE wildcard, so an unknown key is left exactly as written
-      if(isPercent && !value) return match;
+      if(isPercent && isBlank(value)) return match;
 
-      if(strict) return value || "";
-      else return value || match;
+      if(isBlank(value)) return strict ? "" : match;
+      return value;
   });
 }
 
