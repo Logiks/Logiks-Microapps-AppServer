@@ -171,7 +171,7 @@ module.exports = {
 				var cmdString = `${moduleName}.${actionId}`;
 
 				// Internal services and the auth / admin namespaces are never reachable through this endpoint
-				const alwaysBlocked = ["auth.*", "admin.*", "$node.*"];
+				const alwaysBlocked = ["auth.*", "admin.*", "worker.*", "$node.*"];
 				if(cmdString.startsWith("$") || _matchWhitelist(alwaysBlocked, cmdString) || !_matchWhitelist(CONFIG.request_whitelist?.actions, cmdString)) {
 					throw new LogiksError(
 						"This action is not available through requests",

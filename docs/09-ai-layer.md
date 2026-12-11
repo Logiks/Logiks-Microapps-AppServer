@@ -222,7 +222,7 @@ The delivery mechanism is fully built in [rag.js](../api/controllers/aicore/rag.
 
 ### Knowledge Bases (Vector-Gateway)
 
-A knowledge base is one row of `sys_ai_knowledge` (`appdb`): a Vector-Gateway server URL and bearer key, plus the `db_id`, `tenant_id` (empty means the caller's `guid`) and `namespace` on it. Several bases on several servers can back one persona, since `allowedKnowledge` is a list of `knowledge_code`s. The gateway API is described in `znotes/vector_gateway_openapi.json`; AICore uses its `/vdb` surface (hybrid BM25 + vector search with optional rerank, async ingest, document listing and delete). Tenants and collections are provisioned on the gateway itself.
+A knowledge base is one row of `sys_ai_knowledge` (`appdb`): a Vector-Gateway server URL and bearer key, plus the `db_id`, `tenant_id` (empty means the caller's `guid`) and `namespace` on it. Several bases on several servers can back one persona, since `allowedKnowledge` is a list of `knowledge_code`s. AICore uses its `/vdb` surface (hybrid BM25 + vector search with optional rerank, async ingest, document listing and delete). Tenants and collections are provisioned on the gateway itself.
 
 ```javascript
 await AICORE.knowledge.upsert(guid, "kb.support", {

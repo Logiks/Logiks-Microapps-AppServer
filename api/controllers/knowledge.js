@@ -1,5 +1,4 @@
 //Knowledge layer for AICore - retrieval and ingestion against Vector-Gateway
-//servers (znotes/vector_gateway_openapi.json, the /vdb surface).
 //
 //Each row of sys_ai_knowledge (appdb) is one knowledge base: a gateway
 //server plus the dbId / tenantId / namespace on it. A persona's

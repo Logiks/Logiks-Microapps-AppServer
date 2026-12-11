@@ -118,17 +118,14 @@ async function restartHandler(cmd, ctx) {
 			SERVER.getBroker().logger.warn("Restarting gateway nodes:", gatewayNodes.map(n => n.id));
 			for (var nodeID of gatewayNodes) {
 				if(nodeID == SERVER.getBroker().nodeID) continue;
-				await ctx.call("system.selfRestart", {}, {
-					nodeID: nodeId
-				});
+				await restartOne(ctx, nodeID);
 				await new Promise(r => setTimeout(r, 5000)); // wait 5s between restarts
 			}
 
 			SERVER.getBroker().logger.warn("Restarting other nodes:", otherNodes.map(n => n.id));
 			for (var nodeId1 of otherNodes) {
-				await ctx.call("system.selfRestart", {}, {
-					nodeID: nodeId1
-				});
+				await restartOne(ctx, nodeId1);
+				await new Promise(r => setTimeout(r, 5000)); // wait 5s between restarts
 			}
 
 			SERVER.getBroker().logger.warn("Restarting gateway self node");
@@ -141,31 +138,23 @@ async function restartHandler(cmd, ctx) {
 			};
 			break;
 		case "restartNode":
-			// _call("system.restart");
-			const { nodeId } = ctx.params;
-
-			SERVER.getBroker().logger.warn("Restarting selected nodes:", nodeId);
-			if (!Array.isArray(nodeId) || nodeId.length === 0) {
-				throw new Error("target nodeId array is required");
-			}
-
-			for (const nodeID of nodeId) {
-				await ctx.call("system.selfRestart", {}, {
-					nodeID
-				});
-				await new Promise(r => setTimeout(r, 5000)); // wait 5s between restarts
-			}
-
-			return {
-				restarted: nodeId
-			};
+			if(!(await listNodes()).includes(ctx.params.nodeId)) throw new LogiksError("Node not found", 404, "NODE_NOT_FOUND");
+			await restartOne(ctx, ctx.params.nodeId); 
+			return { restarted: ctx.params.nodeId };
 		break;
 		default:
 			return {};
 	}
 }
 
-
+async function restartOne(ctx, nodeID) {
+	const action = nodeID.startsWith("worker-") ? "worker.node.restart" : "system.selfRestart";
+	try {
+		await ctx.call(action, {}, { nodeID, retries: 0 });
+	} catch(e) {
+		SERVER.getBroker().logger.error("Restart failed", nodeID, e.message);
+	}
+}
 
 function getLocalServiceNames() {
 	const list = SERVER.getBroker().registry.getServiceList({ onlyLocal: true });
