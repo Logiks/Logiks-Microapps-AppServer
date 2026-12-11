@@ -393,7 +393,7 @@ module.exports = {
 			},
 			async handler(ctx) {
 				const templateCode = ctx.params.templatecode;
-				const data = ctx.params.data || {};
+				const data = ctx.params || {};
 
 				const templateContent = await TEMPLATES.loadTemplate(templateCode, data, ctx);
 

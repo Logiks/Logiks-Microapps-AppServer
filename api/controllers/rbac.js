@@ -108,6 +108,7 @@ module.exports = {
     checkPolicy: async function(ctx, policyStr, defaultValue = false) {
         // console.log("RBAC.checkPolicy", policyStr, defaultValue, ctx.meta.user, ctx.meta.appInfo, ctx.meta.appInfo.appid, ctx.meta.user.roles);
         // if(!ctx || !ctx.meta.user || !ctx.meta.appInfo || !ctx.meta.appInfo.appid) return defaultValue;
+        if(!policyStr) return defaultValue;
         if(!(ctx && ctx.meta.user && ctx.meta.appInfo && ctx.meta.appInfo.appid)) return defaultValue;
 
         if(!isDevelopment) {
@@ -118,6 +119,8 @@ module.exports = {
         const rbacRoleID = RBAC.getRoleId(ctx);
         const appid = ctx.meta.appInfo.appid;
         const userRoles = ctx.meta.user.roles;
+
+        policyStr = policyStr.toLowerCase();
 
         if(RBAC_CACHE[appid] && RBAC_CACHE[appid][rbacRoleID]) {
             if(!RBAC_CACHE[appid][rbacRoleID][policyStr]) RBAC_CACHE[appid][rbacRoleID][policyStr] = [];

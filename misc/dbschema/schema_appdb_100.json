@@ -509,6 +509,13 @@
         "primary": false,
         "extra": ""
       },
+      "template_engine": {
+        "type": "varchar(25)",
+        "nullable": true,
+        "default": "ejs",
+        "primary": false,
+        "extra": ""
+      },
       "template_content": {
         "type": "longtext",
         "nullable": true,
