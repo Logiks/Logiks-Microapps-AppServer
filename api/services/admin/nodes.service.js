@@ -14,7 +14,7 @@
 const LOCK_KEY = "admin:nodes:rolling-restart:lock";
 const STATUS_KEY = "admin:nodes:rolling-restart:status";
 
-const LOCK_SECONDS = 30 * 60;           // a rolling restart that takes longer than this is considered dead
+const LOCK_SECONDS = 5 * 60;            // renewed at every step, so a gateway which dies frees the lock within minutes
 const STATUS_SECONDS = 24 * 60 * 60;    // how long the result of the last rolling restart is kept
 const WAIT_FOR_NODE_MS = 90 * 1000;     // how long we wait for one node to come back
 const POLL_MS = 2000;
@@ -198,7 +198,11 @@ module.exports = {
 			async handler(ctx) {
 				await ctx.call("admin.verifyAdmin", { level: "platform" });
 
-				return await _CACHE.fetchDataSync(STATUS_KEY, { state: "none" });
+				const status = await _CACHE.fetchDataSync(STATUS_KEY, { state: "none" });
+
+				// Running, but nobody holds the lock any more: the gateway which ran it stopped
+				if (status.state === "running" && !(await isRollingRestartRunning())) return { ...status, state: "stalled" };
+				return status;
 			}
 		},
 
@@ -435,6 +439,7 @@ async function finish(status, state) {
 
 async function saveStatus(status) {
 	await _CACHE.storeDataEx(STATUS_KEY, status, STATUS_SECONDS);
+	await _CACHE.extendKey(LOCK_KEY, LOCK_SECONDS);
 }
 
 async function isRollingRestartRunning() {

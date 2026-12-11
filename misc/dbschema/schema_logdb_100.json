@@ -3402,6 +3402,159 @@
       }
     ]
   },
+  "log_sysevents": {
+    "columns": {
+      "id": {
+        "type": "bigint",
+        "nullable": false,
+        "default": null,
+        "primary": true,
+        "extra": "auto_increment"
+      },
+      "guid": {
+        "type": "varchar(50)",
+        "nullable": false,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "event_name": {
+        "type": "varchar(200)",
+        "nullable": false,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "event_type": {
+        "type": "varchar(20)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "source_node": {
+        "type": "varchar(200)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "source_service": {
+        "type": "varchar(200)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "source_action": {
+        "type": "varchar(200)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "plugin": {
+        "type": "varchar(150)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "appid": {
+        "type": "varchar(50)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "user_id": {
+        "type": "varchar(155)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "trace_id": {
+        "type": "varchar(64)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "payload": {
+        "type": "longtext",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "payload_size": {
+        "type": "int",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "created_by": {
+        "type": "varchar(155)",
+        "nullable": true,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      },
+      "created_on": {
+        "type": "datetime",
+        "nullable": false,
+        "default": null,
+        "primary": false,
+        "extra": ""
+      }
+    },
+    "indexes": [
+      "PRIMARY",
+      "created_on",
+      "event_name",
+      "plugin"
+    ],
+    "keys": [
+      {
+        "name": "PRIMARY",
+        "primary": true,
+        "unique": true,
+        "type": "BTREE",
+        "columns": [
+          "id"
+        ]
+      },
+      {
+        "name": "created_on",
+        "primary": false,
+        "unique": false,
+        "type": "BTREE",
+        "columns": [
+          "created_on"
+        ]
+      },
+      {
+        "name": "event_name",
+        "primary": false,
+        "unique": false,
+        "type": "BTREE",
+        "columns": [
+          "event_name"
+        ]
+      },
+      {
+        "name": "plugin",
+        "primary": false,
+        "unique": false,
+        "type": "BTREE",
+        "columns": [
+          "plugin"
+        ]
+      }
+    ]
+  },
   "log_system": {
     "columns": {
       "id": {
@@ -3961,159 +4114,6 @@
         "type": "BTREE",
         "columns": [
           "id"
-        ]
-      }
-    ]
-  },
-  "log_sysevents": {
-    "columns": {
-      "id": {
-        "type": "bigint",
-        "nullable": false,
-        "default": null,
-        "primary": true,
-        "extra": "auto_increment"
-      },
-      "guid": {
-        "type": "varchar(50)",
-        "nullable": false,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "event_name": {
-        "type": "varchar(200)",
-        "nullable": false,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "event_type": {
-        "type": "varchar(20)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "source_node": {
-        "type": "varchar(200)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "source_service": {
-        "type": "varchar(200)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "source_action": {
-        "type": "varchar(200)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "plugin": {
-        "type": "varchar(150)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "appid": {
-        "type": "varchar(50)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "user_id": {
-        "type": "varchar(155)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "trace_id": {
-        "type": "varchar(64)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "payload": {
-        "type": "longtext",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "payload_size": {
-        "type": "int",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "created_by": {
-        "type": "varchar(155)",
-        "nullable": true,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      },
-      "created_on": {
-        "type": "datetime",
-        "nullable": false,
-        "default": null,
-        "primary": false,
-        "extra": ""
-      }
-    },
-    "indexes": [
-      "PRIMARY",
-      "created_on",
-      "event_name",
-      "plugin"
-    ],
-    "keys": [
-      {
-        "name": "PRIMARY",
-        "primary": true,
-        "unique": true,
-        "type": "BTREE",
-        "columns": [
-          "id"
-        ]
-      },
-      {
-        "name": "created_on",
-        "primary": false,
-        "unique": false,
-        "type": "BTREE",
-        "columns": [
-          "created_on"
-        ]
-      },
-      {
-        "name": "event_name",
-        "primary": false,
-        "unique": false,
-        "type": "BTREE",
-        "columns": [
-          "event_name"
-        ]
-      },
-      {
-        "name": "plugin",
-        "primary": false,
-        "unique": false,
-        "type": "BTREE",
-        "columns": [
-          "plugin"
         ]
       }
     ]

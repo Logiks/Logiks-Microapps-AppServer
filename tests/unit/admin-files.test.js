@@ -146,6 +146,16 @@ describe("admin.files, admin.apps and admin.media", () => {
 			expect((await sync({ area: "automators", file: "missing.js", from: "gateway-test-1", to: "gateway-test-2" })).failed).toHaveLength(1);
 		});
 
+		test("a sync whose gateway died shows as stalled, and its lock expires", async () => {
+			await _CACHE.storeDataEx("admin:files:sync:status", { state: "running" }, 60);
+			expect((await call("admin.files.syncStatus", {})).state).toBe("stalled");
+
+			await _CACHE.storeDataEx("admin:files:sync:lock", { by: "x" }, 60);
+			expect((await call("admin.files.syncStatus", {})).state).toBe("running");
+			await _CACHE.deleteKey("admin:files:sync:lock");
+			await _CACHE.deleteKey("admin:files:sync:status");
+		});
+
 		test("only one sync at a time, and only for platform admins", async () => {
 			await _CACHE.storeDataEx("admin:files:sync:lock", { by: "x" }, 60);
 			expect(await errorOf(call("admin.files.syncFiles", { area: "automators", from: "gateway-test-1", to: "gateway-test-2" }))).toBe("SYNC_IN_PROGRESS");
@@ -240,10 +250,16 @@ describe("admin.files, admin.apps and admin.media", () => {
 			expect(await errorOf(call("admin.apps.addDomain", { host: "bad host!", appid: "demo" }))).toBe("INVALID_DOMAIN");
 			expect(await errorOf(call("admin.apps.addDomain", { host: "x.com", appid: "demo" }, "tenant"))).toBe("FORBIDDEN_PLATFORM_ADMIN_ONLY");
 
+			// a tenant admin sees the domains of their own app, not of others, and cannot change them
+			await call("admin.apps.addDomain", { host: "other.example.com", appid: "other" });
+			expect((await call("admin.apps.domains", { appid: "other" }, "tenant")).domains.map(d => d.appid)).toEqual(["demo"]);
+			expect(await errorOf(call("admin.apps.domains", {}, "plain"))).toBe("FORBIDDEN_ADMIN_ONLY");
+			await call("admin.apps.removeDomain", { host: "other.example.com" });
+
 			await call("admin.apps.removeDomain", { host: "demo.example.com" });
 			expect((await call("admin.apps.domains", {})).domains).toEqual([]);
-			for (let i = 0; i < 50 && heard.length < 4; i++) await new Promise(resolve => setTimeout(resolve, 50));
-			expect(heard.length).toBe(4);
+			for (let i = 0; i < 50 && heard.length < 8; i++) await new Promise(resolve => setTimeout(resolve, 50));
+			expect(heard.length).toBe(8);
 		});
 
 		test("only platform admins create or delete", async () => {

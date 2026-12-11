@@ -59,7 +59,7 @@ describe("event log", () => {
 				note: "mail sam@example.com or call +91 98765 43210 about card 4111 1111 1111 1111",
 				auth: "Bearer abc.def-123",
 				jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig_nature",
-				key: "a".repeat(48),
+				key: "a1".repeat(24), file: "/media/some-very-long-descriptive-name-for-a-file/photo-2026.png", word: "pneumonoultramicroscopicsilicovolcanoconiosis-and-more", call: "9876543210 now", firstName: "Sam",
 				email: "sam@example.com", mobile: "9876543210", address: "1 Main St",
 				orderId: 1700000000123, guid: "3f2b8c1e-9d4a-4e7b-8c1d-2a5f6b7c8d9e", total: 42.5, status: "paid"
 			}, null, "emit");
@@ -69,6 +69,10 @@ describe("event log", () => {
 			expect(body.auth).toBe("Bearer ***");
 			expect(body.jwt).toBe("[token]");
 			expect(body.key).toBe("[token]");
+			expect(body.call).toBe("[phone] now");
+			expect(body.firstName).toBe("***");
+			expect(body.file).toBe("/media/some-very-long-descriptive-name-for-a-file/photo-2026.png");
+			expect(body.word).toBe("pneumonoultramicroscopicsilicovolcanoconiosis-and-more");
 			expect([body.email, body.mobile, body.address]).toEqual(["***", "***", "***"]);
 			expect(body).toMatchObject({ orderId: 1700000000123, guid: "3f2b8c1e-9d4a-4e7b-8c1d-2a5f6b7c8d9e", total: 42.5, status: "paid" });
 		});

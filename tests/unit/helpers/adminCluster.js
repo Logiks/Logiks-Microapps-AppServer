@@ -22,6 +22,7 @@ function setGlobals(root) {
 	};
 
 	global.CONFIG = { ...global.CONFIG, ROOT_PATH: root, VERSION: "test", storage: { ...(global.CONFIG.storage || {}) } };
+	cache.extendKey = async key => cache.redis.expire(key);
 	global._CACHE = cache;
 	global._WORKERS = require("../../../api/helpers/_workers");
 	global.SAFEPATH = require("../../../api/helpers/safepath");

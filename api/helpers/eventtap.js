@@ -40,14 +40,16 @@ function excluded(name) {
 }
 
 // Keys whose value is always hidden: passwords, keys, tokens, and personal data
-const HIDDEN_KEY = /pass(word|wd)?$|pwd|token|secret|authorization|cookie|api[-_]?key|private[-_]?key|otp|cvv|card|e-?mail|phone|mobile|msisdn|ssn|aadhaar|passport|dob|birth|address|iban|account[-_]?(no|number)|pan[-_]?(no|number|card)/i;
+const HIDDEN_KEY = /pass(word|wd)?$|pwd|token|secret|authorization|cookie|api[-_]?key|private[-_]?key|otp|cvv|card|e-?mail|phone|mobile|msisdn|ssn|aadhaar|passport|dob|birth|address|first[-_]?name|last[-_]?name|full[-_]?name|surname|iban|account[-_]?(no|number)|pan[-_]?(no|number|card)/i;
 
 // Personal data and secrets inside any text value
 const TEXT_PATTERNS = [
 	[/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
 	[/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, "[token]"],
 	[/\bBearer\s+[\w.~+\/-]+=*/gi, "Bearer ***"],
-	[/\b[A-Za-z0-9+\/_-]{40,}={0,2}/g, "[token]"],
+	// 40 or more letters and digits in a row, with at least one of each (a plain long word or a path is not a token)
+	[/\b[A-Za-z0-9+_-]{40,}={0,2}/g, found => (/\d/.test(found) && /[A-Za-z]/.test(found) ? "[token]" : found)],
+	[/\b[6-9]\d{9}\b/g, "[phone]"],
 	[/\b\d{3}-\d{2}-\d{4}\b/g, "[id]"],
 	[/\b\d{4} \d{4} \d{4}\b/g, "[id]"],
 	[/\+\d[\d\s().-]{8,}\d|\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, "[phone]"]

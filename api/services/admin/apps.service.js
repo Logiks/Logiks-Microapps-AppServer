@@ -157,6 +157,7 @@ module.exports = {
 		},
 
 		// Domains (lgks_domains) say which app a host name opens. The table is shared by all gateways.
+		// Tenant admins can see the domains of their own app, only platform admins add or remove them.
 		domains: {
 			rest: {
 				method: "GET",
@@ -164,9 +165,11 @@ module.exports = {
 			},
 			params: { appid: { type: "string", optional: true } },
 			async handler(ctx) {
-				await ctx.call("admin.verifyAdmin", { level: "platform" });
+				const level = await ctx.call("admin.verifyAdmin", { level: "tenant" });
 
-				const where = ctx.params.appid ? { appid: ctx.params.appid } : {};
+				// A tenant admin sees the domains of their own app, and cannot change them
+				const appid = level === "tenant" ? ctx.meta.appInfo?.appid : ctx.params.appid;
+				const where = appid ? { appid } : {};
 				const found = await _DB.db_selectQ("appdb", "lgks_domains", "domain_host, appid, mode, blocked", where, {}, "ORDER BY appid, domain_host");
 
 				return { domains: found?.results || [] };

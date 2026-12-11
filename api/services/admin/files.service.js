@@ -28,10 +28,10 @@ const path = require("path");
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_VERSIONS = 20;
-const MAX_SYNC_FILES = 2000;
+const MAX_SYNC_FILES = 10000;
 const SYNC_LOCK = "admin:files:sync:lock";
 const SYNC_STATUS = "admin:files:sync:status";
-const SYNC_LOCK_SECONDS = 1800;
+const SYNC_LOCK_SECONDS = 120;   // renewed while the sync runs, so a gateway which dies frees it within minutes
 
 const AREAS = ["apps", "themes", "webhelpers", "automators"];
 const TENANT_AREAS = ["apps"];
@@ -142,7 +142,11 @@ module.exports = {
 			async handler(ctx) {
 				await ctx.call("admin.verifyAdmin", { level: "platform" });
 
-				return await _CACHE.fetchDataSync(SYNC_STATUS, { state: "none" });
+				const status = await _CACHE.fetchDataSync(SYNC_STATUS, { state: "none" });
+
+				// Running, but nobody holds the lock any more: the gateway which ran it stopped
+				if (status.state === "running" && !(await _CACHE.fetchDataSync(SYNC_LOCK, null))) return { ...status, state: "stalled" };
+				return status;
 			}
 		},
 
@@ -324,6 +328,7 @@ function assertEditable() {
 async function runSync(ctx, files, status) {
 	const { area, app, file, from, to, deleteMissing } = ctx.params;
 	const call = (action, params) => ctx.broker.call(action, params, { meta: ctx.meta });
+	let savedAt = Date.now();
 
 	try {
 		for (const name of files) {
@@ -343,7 +348,11 @@ async function runSync(ctx, files, status) {
 			}
 
 			status.done++;
-			if (status.done % 10 === 0) await _CACHE.storeDataEx(SYNC_STATUS, status, 24 * 3600);
+			if (Date.now() - savedAt > 5000) {
+				await _CACHE.storeDataEx(SYNC_STATUS, status, 24 * 3600);
+				await _CACHE.extendKey(SYNC_LOCK, SYNC_LOCK_SECONDS);
+				savedAt = Date.now();
+			}
 		}
 
 		// Files which only the other gateway has. The old content stays in its versions.
