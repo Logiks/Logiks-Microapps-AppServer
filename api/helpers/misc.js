@@ -238,7 +238,8 @@ global._replaceCtx = async function(text, ctx, strict = true) {
   return _replace(text, _.extend({}, params, meta, newMeta), strict);
 }
 
-global._replace = function(text, data, strict = true) {
+// format, when given, is applied to every substituted value (e.g. HTML escaping)
+global._replace = function(text, data, strict = true, format = (v) => v) {
   if (text === null || text === undefined) return text;
   if (typeof text !== "string") return text;
   
@@ -253,7 +254,7 @@ global._replace = function(text, data, strict = true) {
       if(key.substr(0,1)=="$") {//for json path
           var result = JSONPath({path: key.substr(2), json: data});
           if(Array.isArray(result)) result = result.join(",");
-          return result;
+          return format(result);
       }
       if(!data.data) data.data = {};
       const isBlank = (v) => v === undefined || v === null || v === "";
@@ -263,7 +264,7 @@ global._replace = function(text, data, strict = true) {
       if(isPercent && isBlank(value)) return match;
 
       if(isBlank(value)) return strict ? "" : match;
-      return value;
+      return format(value);
   });
 }
 

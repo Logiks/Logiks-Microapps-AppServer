@@ -14,6 +14,7 @@
 | 10 | Common Modules | [10-common-modules.md](10-common-modules.md) |
 | 11 | Audit & Logs | [11-audit-logs.md](11-audit-logs.md) |
 | 12 | Troubleshooting & FAQ | [12-troubleshooting.md](12-troubleshooting.md) |
+| 13 | Template Engine | [13-template-engine.md](13-template-engine.md) |
 | — | Developer Training (onboarding track) | [training/README.md](training/README.md) |
 
 The chapters are grounded in the source under [../api/](../api/) and [../misc/](../misc/). Chapter 9 (AI Layer) documents **AICore** — personas/agents, the tool-calling agent loop, tasks/scheduling, and two LLM engines (Claude, OpenAI) are built and runnable; the main open piece is the knowledge/vector-retrieval backend. That chapter's closing table tracks exactly what's built versus what's still open.

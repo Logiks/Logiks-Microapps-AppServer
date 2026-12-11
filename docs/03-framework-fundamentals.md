@@ -228,7 +228,7 @@ Server-side dependencies are managed through plain npm. The top-level [package.j
 - **HTTP & security** — `express-session`, `helmet`, `cookie-parser`, `cors`, `multer`
 - **Data** — `mysql`, `mysql2`, `ioredis`, `connect-redis`
 - **Crypto/Auth** — `jsonwebtoken`, `bcrypt`, `js-sha512`, `sha1`, `totp-generator`
-- **Templating** — `ejs`
+- **Templating** — `ejs`, `handlebars`, `pug`, `liquidjs` (see [Template Engine](13-template-engine.md))
 - **Utilities** — `lodash`, `moment`, `uuid`, `validatorjs`, `json-rules-engine`, `xml2js`
 - **Logging** — `winston`, `winston-daily-rotate-file`
 - **Mail** — `nodemailer`
@@ -367,7 +367,7 @@ All helpers in [api/helpers/](../api/helpers/) — cluster-reachable through `sy
 | `MISC` | Grab-bag utilities | `getClientIP`, `generateDefaultDBRecord`, `clean` |
 | `QUERY` | Dynamic SQL query builder | `build`, `parse` |
 | `LOGIKSRULES` | `json-rules-engine` integration | `processRule(guid, ruleID, facts, addons)` |
-| `TEMPLATES` | EJS-based template rendering | `render`, `renderString` |
+| `TEMPLATES` | [Template rendering](13-template-engine.md) | `loadTemplate`, `process`, `listEngines` |
 | `UNIQUEID` | GUID / short id generation | `generate`, `uuid`, `short` |
 | `URLSHORTNER` | Generate and resolve short URLs | `shorten`, `resolve` |
 | `VALIDATIONS` | Input validation primitives | `validate`, `addRule` |

@@ -10,7 +10,9 @@ const { Liquid } = require("liquidjs");
 const liquid = new Liquid({
     strictFilters: false,
     strictVariables: false,
-    outputEscape: "escape"
+    outputEscape: "escape",
+    // Empty in-memory file system: {% include %}, {% render %} and {% layout %} cannot read from disk
+    templates: {}
 });
 
 // Compiled template cache
@@ -41,7 +43,7 @@ module.exports = {
             }
         }
         
-        var templateContent = await this.process(templateObj.template_engine, templateObj.template_content, templateObj.sql_source.split("\n"), data, templateObj.params, ctx);
+        var templateContent = await this.process(templateObj.template_engine, templateObj.template_content, templateObj.sql_source, data, templateObj.params, ctx);
 
         return {
             content: `<style>${templateObj.template_style}</style>${templateContent}`,
@@ -56,7 +58,10 @@ module.exports = {
         if(!params) params = {};
 
         if(!sqlSource) sqlSource = [];
-        else if(typeof sqlSource == "object" && !Array.isArray(sqlSource)) sqlSource = [sqlSource];
+        else if(typeof sqlSource == "string") sqlSource = sqlSource.split("\n"); // one query per line
+        else if(!Array.isArray(sqlSource)) sqlSource = [sqlSource];
+
+        sqlSource = sqlSource.filter(q => typeof q == "string" ? q.trim().length > 0 : Boolean(q));
 
         const tempDataLookup = _.extend(_.omit(_.extend({}, params, data, ctx?.params), ["sessionId", "user"]), ctx?.meta);
 
@@ -90,8 +95,11 @@ module.exports = {
                 case "liquidjs":
                     return await liquid.render(compiled, FINAL_DATA);
 
-                default:
-                    return _replace(template, FINAL_DATA);
+                default: {
+                    // {{key}} and {{DATA.key}} read from DATA; values are HTML escaped
+                    const lookup = _.extend({}, tempDataLookup, _.mapKeys(tempDataLookup, (v, k) => `DATA.${k}`), FINAL_DATA);
+                    return _replace(template, lookup, true, _.escape);
+                }
             }
 
         } catch (err) {

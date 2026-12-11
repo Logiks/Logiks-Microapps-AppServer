@@ -164,7 +164,10 @@ They are removed on logout and logout-all, carried over on token refresh, and ex
 ### `TEMPLATES` — template rendering ([templates.js](../api/helpers/templates.js))
 
 - **`loadTemplate(templateCode, data, ctx)`** — load and render a stored template by code.
-- **`process(template, sqlSource, data={}, params={}, ctx)`** — render a template against data and an optional SQL source.
+- **`process(templateEngine, template, sqlSource, data={}, params={}, ctx)`** — render a template against data and optional queries.
+- **`listEngines()`** — the supported engine names.
+
+See [Template Engine](13-template-engine.md) for engines, data names and security notes.
 
 ### `UNIQUEID` — id generation ([uniqueid.js](../api/helpers/uniqueid.js))
 
