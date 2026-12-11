@@ -27,6 +27,10 @@ SESSION_SECRET=REPLACE_ME_random_hex
 MIGRATION_MODE=EXPORT
 # When true, platform and tenant admins can add, change and delete files under misc/ (admin.files). Keep false unless needed.
 ENABLE_FILE_EDIT=false
+# When true, every event fired in the cluster is recorded in log_sysevents (logdb), see api/helpers/eventtap.js
+ENABLE_EVENT_LOG=false
+# Events to leave out, * is a wildcard
+EVENT_LOG_EXCLUDE=logs.*,system.request_completed
 BULKHEAD_CONCURRENCY=50
 BULKHEAD_MAX_QUEUE=500
 REQUEST_TIMEOUT_MS=15000

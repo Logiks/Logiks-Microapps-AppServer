@@ -21,6 +21,8 @@ run the whole thing, or just the part you're touching.
   - The admin services (`api/services/admin/`) are tested on small in-process clusters (`helpers/adminCluster.js`: gateways and a fake worker on the "Fake" transporter, no Redis, files in a temporary folder):
     - `admin-access.test.js` - who may call what (platform admin, tenant admin, others), what is forwarded to the `worker.*` services, restart and rolling restart.
     - `admin-files.test.js` - `SAFEPATH`, and the file services (`admin.files`, `admin.apps`, `admin.media`): tenant limits, versions and revert, forwarding to another gateway, the `admin.files.changed` cache event.
+    - `event-log.test.js` - `helpers/eventtap.js` (what is recorded from an event, secrets, exclusions, writing to `log_sysevents`) and `admin.events`.
+    - `worker-registry.test.js` - the worker registry kept in Redis, shared by two gateways.
     - `service-events.test.js` - every event handler of every service takes the context (Moleculer 0.15 passes `ctx`, the payload is `ctx.params`).
 
   - The security- and data-integrity-sensitive logic has its own suites, all

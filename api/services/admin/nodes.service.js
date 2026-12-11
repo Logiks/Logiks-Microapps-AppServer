@@ -142,7 +142,7 @@ module.exports = {
 				if (!node.available) throw new LogiksError("Node is offline", 409, "NODE_OFFLINE");
 				if (!nodeType(node.id)) throw new LogiksError("Only gateway and worker nodes can be restarted", 400, "NODE_NOT_RESTARTABLE");
 
-				ctx.broker.logger.warn(`Node ${node.id} restart requested by ${ctx.meta.user.username}`);
+				_WORKERS.audit(ctx, "ADMIN_NODE_RESTART", "nodes", node.id);
 				await sendRestart(ctx.broker, node);
 
 				return { status: "ok", restarting: node.id };
@@ -180,7 +180,7 @@ module.exports = {
 				};
 				await saveStatus(status);
 
-				ctx.broker.logger.warn(`Rolling restart of ${ctx.params.target} started by ${ctx.meta.user.username}`);
+				_WORKERS.audit(ctx, "ADMIN_ROLLING_RESTART", "nodes", ctx.params.target);
 
 				// No await: the request answers now, the work goes on in the background
 				runRollingRestart(ctx.broker, order, status);
@@ -236,6 +236,27 @@ module.exports = {
 			}
 		},
 
+		// Starts a job on one worker. Only job types the worker registered with remote: true can be started.
+		jobStart: {
+			rest: {
+				method: "POST",
+				path: "/jobs/start"
+			},
+			params: {
+				nodeId: "string",
+				type: "string",
+				params: { type: "object", optional: true },
+				title: { type: "string", optional: true },
+				key: { type: "string", optional: true }
+			},
+			async handler(ctx) {
+				const { type, params, title, key } = ctx.params;
+				const answers = await _WORKERS.callWorkers(ctx, "worker.jobs.start", { type, params, title, key });
+
+				return answers[0];
+			}
+		},
+
 		// Cancel, pause, resume or retry one job
 		jobControl: {
 			rest: {
@@ -249,7 +270,6 @@ module.exports = {
 			},
 			async handler(ctx) {
 				const answers = await _WORKERS.callWorkers(ctx, `worker.jobs.${ctx.params.command}`, { id: ctx.params.id });
-				ctx.broker.logger.warn(`Job ${ctx.params.id} on ${ctx.params.nodeId}: ${ctx.params.command} by ${ctx.meta.user.username}`);
 
 				return answers[0];
 			}
@@ -283,6 +303,49 @@ module.exports = {
 			}
 		},
 
+		// Adds or changes a task on one worker (it runs a handler or job type the worker registered with
+		// remote: true), or removes one which was added this way. Tasks from logiks.json or code are not touched.
+		taskSchedule: {
+			rest: {
+				method: "POST",
+				path: "/tasks/schedule"
+			},
+			params: {
+				nodeId: "string",
+				name: "string",
+				handler: { type: "string", optional: true },
+				longjob: { type: "string", optional: true },
+				cron: { type: "string", optional: true },
+				every: [{ type: "string", optional: true }, { type: "number", optional: true }],
+				at: { type: "string", optional: true },
+				tz: { type: "string", optional: true },
+				params: { type: "object", optional: true },
+				enabled: { type: "boolean", optional: true }
+			},
+			async handler(ctx) {
+				const { nodeId, ...definition } = ctx.params;
+				const answers = await _WORKERS.callWorkers(ctx, "worker.tasks.schedule", definition);
+
+				return answers[0];
+			}
+		},
+
+		taskUnschedule: {
+			rest: {
+				method: "POST",
+				path: "/tasks/unschedule"
+			},
+			params: {
+				nodeId: "string",
+				name: "string"
+			},
+			async handler(ctx) {
+				const answers = await _WORKERS.callWorkers(ctx, "worker.tasks.unschedule", { name: ctx.params.name });
+
+				return answers[0];
+			}
+		},
+
 		// Run now, enable or disable one task
 		taskControl: {
 			rest: {
@@ -296,7 +359,6 @@ module.exports = {
 			},
 			async handler(ctx) {
 				const answers = await _WORKERS.callWorkers(ctx, `worker.tasks.${ctx.params.command}`, { name: ctx.params.name });
-				ctx.broker.logger.warn(`Task ${ctx.params.name} on ${ctx.params.nodeId}: ${ctx.params.command} by ${ctx.meta.user.username}`);
 
 				return answers[0];
 			}

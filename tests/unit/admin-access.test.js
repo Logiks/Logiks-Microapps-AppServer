@@ -93,6 +93,33 @@ describe("admin services and the workers", () => {
 		});
 	});
 
+	describe("remote jobs, tasks and the audit log", () => {
+		test("a job is started and a task scheduled on a worker", async () => {
+			expect((await call("admin.nodes.jobStart", { nodeId: WORKER, type: "report", params: { a: 1 } })).result.job.type).toBe("report");
+			await call("admin.nodes.taskSchedule", { nodeId: WORKER, name: "nightly", handler: "h", cron: "0 2 * * *" });
+			await call("admin.nodes.taskUnschedule", { nodeId: WORKER, name: "nightly" });
+
+			const sent = cluster.calls.find(c => c.action === "worker.tasks.schedule").params;
+			expect(sent).toMatchObject({ name: "nightly", handler: "h", cron: "0 2 * * *" });
+			expect(sent.nodeId).toBeUndefined();
+			expect(await errorOf(call("admin.nodes.jobStart", { nodeId: WORKER, type: "report" }, "tenant"))).toBe("FORBIDDEN_PLATFORM_ADMIN_ONLY");
+		});
+
+		test("changes made through the workers are written to the audit log, without file content", async () => {
+			const heard = [];
+			cluster.gateway.createService({ name: "audit-spy", events: { "logs.audit": ctx => heard.push(ctx.params) } });
+			await cluster.gateway.waitForServices(["audit-spy"], 5000);
+
+			await call("admin.plugins.putFile", { nodeId: WORKER, plugin: "demo", file: "a.js", content: "secret" });
+			await call("admin.plugins.files", { nodeId: WORKER, plugin: "demo" });
+			for (let i = 0; i < 50 && !heard.length; i++) await new Promise(resolve => setTimeout(resolve, 50));
+
+			expect(heard).toHaveLength(1);
+			expect(heard[0]).toMatchObject({ nature: "worker.files.putFile", userId: "root", ref_id: "demo" });
+			expect(JSON.stringify(heard[0])).not.toContain("secret");
+		});
+	});
+
 	describe("admin.plugins", () => {
 		test("everyone who is an admin sees the list, but only platform admins see where plugins run", async () => {
 			const platform = await call("admin.plugins.list", {});

@@ -120,7 +120,7 @@ module.exports = {
 					if (fs.existsSync(target)) moveToTrash(target);
 					fs.writeFileSync(target, content);
 
-					ctx.broker.logger.warn(`MEDIA_SAVED ${relative(target)} by ${ctx.meta.user.username}`);
+					_WORKERS.audit(ctx, "ADMIN_MEDIA_SAVED", "media", relative(target));
 					return { status: "success", file: relative(target), url: `/media/${relative(target)}` };
 				});
 			}
@@ -142,7 +142,7 @@ module.exports = {
 					assertFile(target);
 					moveToTrash(target);
 
-					ctx.broker.logger.warn(`MEDIA_DELETED ${relative(target)} by ${ctx.meta.user.username}`);
+					_WORKERS.audit(ctx, "ADMIN_MEDIA_DELETED", "media", relative(target));
 					return { status: "success", file: relative(target) };
 				});
 			}

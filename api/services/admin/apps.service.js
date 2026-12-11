@@ -5,7 +5,8 @@
 //
 // A deleted app is not erased, its folder is moved to temp/apps/ and can be restored.
 // Creating or deleting a folder does not touch applications.json. register and unregister do that, and
-// they are used at once, without a restart. The domains table (which domain opens which app) is not touched.
+// they are used at once, without a restart. domains, addDomain and removeDomain manage the domains table
+// (which host name opens which app), which all gateways share.
 // An app which is still in applications.json cannot be deleted.
 //
 // Each gateway has its own misc/ folder, so send nodeId to work on a particular gateway.
@@ -18,6 +19,8 @@ const fs = require("fs");
 const path = require("path");
 
 const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const DOMAIN_NAME = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/;
+const MAX_ENTRY_BYTES = 50 * 1024;
 const APP_FOLDERS = ["components", "i18n", "layouts", "menus", "pages"];
 
 const NODE = { nodeId: { type: "string", optional: true } };
@@ -123,7 +126,8 @@ module.exports = {
 					assertEditable();
 					existingAppPath(ctx.params.appid);
 
-					BASEAPP.saveApplication({ ...ctx.params.entry, appid: ctx.params.appid });
+					const entry = checkEntry(ctx.params.entry);
+					BASEAPP.saveApplication({ ...entry, appid: ctx.params.appid });
 
 					return changed(ctx, "REGISTERED", ctx.params.appid);
 				});
@@ -149,6 +153,69 @@ module.exports = {
 
 					return changed(ctx, "UNREGISTERED", ctx.params.appid);
 				});
+			}
+		},
+
+		// Domains (lgks_domains) say which app a host name opens. The table is shared by all gateways.
+		domains: {
+			rest: {
+				method: "GET",
+				path: "/domains"
+			},
+			params: { appid: { type: "string", optional: true } },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				const where = ctx.params.appid ? { appid: ctx.params.appid } : {};
+				const found = await _DB.db_selectQ("appdb", "lgks_domains", "domain_host, appid, mode, blocked", where, {}, "ORDER BY appid, domain_host");
+
+				return { domains: found?.results || [] };
+			}
+		},
+
+		addDomain: {
+			rest: {
+				method: "POST",
+				path: "/domains/add"
+			},
+			params: { host: "string", appid: "string", blocked: { type: "boolean", optional: true } },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				const host = ctx.params.host.trim().toLowerCase();
+				if (!DOMAIN_NAME.test(host)) throw new LogiksError("Invalid domain name", 400, "INVALID_DOMAIN", { host });
+				if (!APP_NAME.test(ctx.params.appid)) throw new LogiksError("Invalid app name", 400, "INVALID_APP");
+
+				const known = await _DB.db_selectQ("appdb", "lgks_domains", "domain_host", { domain_host: host }, {});
+				if (known?.results?.length) throw new LogiksError("This domain already exists", 409, "DOMAIN_EXISTS", { host });
+
+				const saved = await _DB.db_insertQ1("appdb", "lgks_domains", {
+					domain_host: host,
+					appid: ctx.params.appid,
+					mode: "-",
+					blocked: ctx.params.blocked ? "true" : "false",
+					...MISC.generateDefaultDBRecord(ctx, false)
+				});
+				if (!saved || saved.status === "error") throw new LogiksError("Domain could not be saved", 500, "DOMAIN_NOT_SAVED");
+
+				return domainsChanged(ctx, "ADDED", host);
+			}
+		},
+
+		removeDomain: {
+			rest: {
+				method: "POST",
+				path: "/domains/remove"
+			},
+			params: { host: "string" },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				const host = ctx.params.host.trim().toLowerCase();
+				const removed = await _DB.db_deleteQ("appdb", "lgks_domains", { domain_host: host });
+				if (!removed || removed.status === "error") throw new LogiksError("Domain could not be removed", 500, "DOMAIN_NOT_REMOVED");
+
+				return domainsChanged(ctx, "REMOVED", host);
 			}
 		},
 
@@ -303,8 +370,29 @@ function countFiles(folder) {
 	);
 }
 
+// An applications.json entry: an object of moderate size, with text in the fields every app has
+function checkEntry(entry) {
+	const bad = reason => new LogiksError(`Invalid app entry: ${reason}`, 400, "INVALID_APP_ENTRY");
+
+	if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw bad("it must be an object");
+	if (JSON.stringify(entry).length > MAX_ENTRY_BYTES) throw bad("it is too large");
+	for (const field of ["name", "env", "theme", "access"]) {
+		if (entry[field] !== undefined && typeof entry[field] !== "string") throw bad(`${field} must be text`);
+	}
+	if (entry.vers !== undefined && typeof entry.vers !== "number") throw bad("vers must be a number");
+
+	return entry;
+}
+
+function domainsChanged(ctx, what, host) {
+	_WORKERS.audit(ctx, `ADMIN_DOMAIN_${what}`, "domains", host);
+	ctx.broker.broadcast("admin.domains.changed", { host });
+
+	return { status: "success", host };
+}
+
 function changed(ctx, what, appid) {
-	ctx.broker.logger.warn(`APP_${what} ${appid} by ${ctx.meta.user?.username || "unknown"}`);
+	_WORKERS.audit(ctx, `ADMIN_APP_${what}`, "apps", appid);
 
 	// The gateways forget the pages and menus they cached for this app
 	ctx.broker.broadcast("admin.files.changed", { area: "apps", app: appid });

@@ -117,6 +117,11 @@ module.exports = {
         return _.cloneDeep(selectedApplication[0]);
     },
 
+    //Forgets the domains this gateway remembered, so the next request reads the table again
+    clearDomains: function() {
+        domainMap = {};
+    },
+
     getAppForDomain: async function(serverHost) {
         if(domainMap[serverHost]) return domainMap[serverHost];
 

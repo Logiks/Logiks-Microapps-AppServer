@@ -3,6 +3,33 @@
 
 "use strict";
 
+// Worker actions which change something: each one is written to the audit log
+const WRITES = new Set([
+	"worker.node.restart",
+	"worker.files.putFile", "worker.files.deleteFile", "worker.files.revertFile",
+	"worker.plugins.copy", "worker.plugins.move", "worker.plugins.delete", "worker.plugins.restore",
+	"worker.jobs.start", "worker.jobs.cancel", "worker.jobs.pause", "worker.jobs.resume", "worker.jobs.retry",
+	"worker.tasks.schedule", "worker.tasks.unschedule", "worker.tasks.runNow", "worker.tasks.enable", "worker.tasks.disable"
+]);
+
+// Writes a change made through the admin services to the log and to the audit log (log_audit).
+// What was sent is kept, apart from file content.
+function audit(ctx, nature, entity, id, data = {}) {
+	const user = ctx.meta.user || {};
+	const { content, ...details } = data;
+
+	ctx.broker.logger.warn(`${nature} ${entity} ${id} by ${user.username || "unknown"}`);
+	ctx.emit("logs.audit", {
+		appid: ctx.meta.appInfo?.appid,
+		guid: user.guid,
+		userId: user.username,
+		nature,
+		ref_src: entity,
+		ref_id: String(id),
+		data: details
+	});
+}
+
 // Ids of the workers which are online
 async function workerIds(ctx) {
 	const nodes = await ctx.call("$node.list");
@@ -18,7 +45,10 @@ async function callWorker(ctx, action, params) {
 		throw new LogiksError("Worker not found or offline", 404, "WORKER_NOT_FOUND");
 	}
 
-	return await ctx.call(action, params, { nodeID: nodeId });
+	const result = await ctx.call(action, params, { nodeID: nodeId });
+	if (WRITES.has(action)) audit(ctx, action, nodeId, params.plugin || params.id || params.name || nodeId, params);
+
+	return result;
 }
 
 // Runs an action on the worker named by ctx.params.nodeId, or on all online workers when it is left out.
@@ -37,6 +67,7 @@ async function callWorkers(ctx, action, params) {
 	for (const nodeId of (wanted ? [wanted] : online)) {
 		try {
 			results.push({ nodeId, result: await ctx.call(action, params, { nodeID: nodeId }) });
+			if (WRITES.has(action)) audit(ctx, action, nodeId, params.id || params.name || nodeId, params);
 		} catch (err) {
 			results.push({ nodeId, error: err.message });
 		}
@@ -62,6 +93,7 @@ async function onGateway(ctx, work) {
 }
 
 module.exports = {
+	audit,
 	onGateway,
 	workerIds,
 	callWorker,

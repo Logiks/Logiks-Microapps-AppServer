@@ -119,6 +119,24 @@ describe("admin.files, admin.apps and admin.media", () => {
 			expect(heard.every(h => h.area === "apps" && h.app === "demo" && h.file === "pages/c.json")).toBe(true);
 		});
 
+		test("syncFiles compares the files of two gateways and copies the ones which differ", async () => {
+			// both test gateways share one folder, so every file is already the same
+			const result = await call("admin.files.syncFiles", { area: "automators", from: "gateway-test-1", to: "gateway-test-2" });
+			expect(result.skipped).toContain("job.js");
+			expect(result.copied).toEqual([]);
+
+			const one = await call("admin.files.syncFiles", { area: "automators", file: "job.js", from: "gateway-test-2", to: "gateway-test-1" });
+			expect(one.skipped).toEqual(["job.js"]);
+
+			// with deleteMissing, files which only the other gateway has would be deleted: here there are none
+			const same = await call("admin.files.syncFiles", { area: "automators", from: "gateway-test-1", to: "gateway-test-2", deleteMissing: true });
+			expect(same.deleted).toEqual([]);
+
+			expect((await call("admin.files.syncFiles", { area: "automators", file: "missing.js", from: "gateway-test-1", to: "gateway-test-2" })).failed).toHaveLength(1);
+			expect(await errorOf(call("admin.files.syncFiles", { area: "automators", from: "gateway-test-1", to: "gateway-test-1" }))).toBe("SAME_GATEWAY");
+			expect(await errorOf(call("admin.files.syncFiles", { area: "apps", app: "demo", from: "gateway-test-1", to: "gateway-test-2" }, "tenant"))).toBe("FORBIDDEN_PLATFORM_ADMIN_ONLY");
+		});
+
 		test("the work can be done on another gateway, and an unknown gateway is refused", async () => {
 			const tree = await call("admin.files.tree", { area: "automators", nodeId: "gateway-test-2" });
 			expect(tree.files.map(f => f.name)).toContain("job.js");
@@ -184,6 +202,29 @@ describe("admin.files, admin.apps and admin.media", () => {
 			expect(global.__apps.some(a => a.appid === "other")).toBe(false);
 			expect(await errorOf(call("admin.apps.unregister", { appid: "other" }))).toBe("APP_NOT_REGISTERED");
 			expect(await errorOf(call("admin.apps.register", { appid: "other", entry: {} }, "tenant"))).toBe("FORBIDDEN_PLATFORM_ADMIN_ONLY");
+		});
+
+		test("register refuses a bad entry", async () => {
+			expect(await errorOf(call("admin.apps.register", { appid: "other", entry: { name: 5 } }))).toBe("INVALID_APP_ENTRY");
+			expect(await errorOf(call("admin.apps.register", { appid: "other", entry: { vers: "x" } }))).toBe("INVALID_APP_ENTRY");
+			expect(await errorOf(call("admin.apps.register", { appid: "other", entry: { name: "x".repeat(60000) } }))).toBe("INVALID_APP_ENTRY");
+		});
+
+		test("domains are added, listed and removed, and the gateways forget their cached domains", async () => {
+			const heard = [];
+			cluster.gateways.forEach(b => b.createService({ name: `domains-${b.nodeID}`, events: { "admin.domains.changed": ctx => heard.push(ctx.params) } }));
+			await cluster.gateway.waitForServices(["domains-gateway-test-2"], 5000);
+
+			await call("admin.apps.addDomain", { host: "Demo.Example.com", appid: "demo" });
+			expect((await call("admin.apps.domains", { appid: "demo" })).domains.map(d => d.domain_host)).toEqual(["demo.example.com"]);
+			expect(await errorOf(call("admin.apps.addDomain", { host: "demo.example.com", appid: "demo" }))).toBe("DOMAIN_EXISTS");
+			expect(await errorOf(call("admin.apps.addDomain", { host: "bad host!", appid: "demo" }))).toBe("INVALID_DOMAIN");
+			expect(await errorOf(call("admin.apps.addDomain", { host: "x.com", appid: "demo" }, "tenant"))).toBe("FORBIDDEN_PLATFORM_ADMIN_ONLY");
+
+			await call("admin.apps.removeDomain", { host: "demo.example.com" });
+			expect((await call("admin.apps.domains", {})).domains).toEqual([]);
+			for (let i = 0; i < 50 && heard.length < 4; i++) await new Promise(resolve => setTimeout(resolve, 50));
+			expect(heard.length).toBe(4);
 		});
 
 		test("only platform admins create or delete", async () => {

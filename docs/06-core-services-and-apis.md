@@ -46,16 +46,17 @@ A platform admin can do everything a tenant admin can. Every action starts with 
 | Service | Tenant admin | Platform admin | What it does |
 |---|---|---|---|
 | `admin` | `info`, `buildPolicy` | + `overview` | Who am I and which sections can I use; cluster summary; build the RBAC policy rows of the app from the policies the workers declared |
-| `admin.nodes` | — | all | List and inspect gateways and workers, services of the cluster, restart one node or all (rolling), list all events of the cluster, and read and control the long jobs and scheduled tasks of the workers |
+| `admin.nodes` | — | all | List and inspect gateways and workers, services of the cluster, restart one node or all (rolling), list all events of the cluster, and read and control the long jobs and scheduled tasks of the workers (start a job, schedule or remove a task) |
 | `admin.plugins` | `list` (names only) | all | Plugins of all workers, their files (with versions kept by the worker), tables, copy / move / delete / restore |
 | `admin.dev` | — | all | Validate plugins, find risky queries, read PM2 logs of a worker |
-| `admin.apps` | own app (`list`, `info`) | all, + `create`, `register`, `unregister`, `delete`, `restore` | App folders under `misc/apps/` and their entries in `applications.json` |
+| `admin.events` | — | all | The event log (`log_sysevents`): `log` with filters, `summary` per event, `purge` old rows |
+| `admin.apps` | own app (`list`, `info`) | all, + `create`, `register`, `unregister`, `delete`, `restore`, `domains`, `addDomain`, `removeDomain` | App folders under `misc/apps/`, their entries in `applications.json`, and the domains (`lgks_domains`) that open them |
 | `admin.files` | files of own app | + themes, webhelpers, automators | Files under `misc/`, with versions (see below) |
 | `admin.media` | `list`, `preview` | + `upload`, `delete` | Files under `public/media/` |
 
 **Work on the workers.** Actions of `admin.nodes`, `admin.plugins` and `admin.dev` call the `worker.*` services of a worker, named in `nodeId`; actions which read can leave `nodeId` out to ask all online workers (an answer per worker, so one dead worker does not hide the rest). Only a gateway may call `worker.*`.
 
-**Files of the gateway.** `admin.files`, `admin.apps` and `admin.media` work on files of the gateway they run on. Each gateway server has its own `misc/` and `public/` folders, so they accept `nodeId` (a gateway) to work on another one. There is no copy between gateways: keep them in step with git or shared storage.
+**Files of the gateway.** `admin.files`, `admin.apps` and `admin.media` work on files of the gateway they run on. Each gateway server has its own `misc/` and `public/` folders, so they accept `nodeId` (a gateway) to work on another one. `admin.files.syncFiles` copies one file, or a whole area or app, from one gateway to another (only files which differ; with `deleteMissing` the files only the target has are deleted there, and stay in its versions); git or shared storage works too.
 
 **Versions.** Before `admin.files` changes or deletes a file, the old content goes to `temp/files/<area>/<app>/<file>/<time>`. The newest 20 are kept, `versions` lists them and `revertFile` restores one (a revert is itself kept, so it can be undone). A file deleted through `admin.apps` or `admin.media` is moved to `temp/apps/` or `temp/media/`.
 
@@ -332,3 +333,8 @@ To make your actions read well in the reference, give them a clear `name`, popul
 ---
 
 > **Next:** [§7 Helpers and Controllers](07-helpers-and-controllers.md) — the helpers and controllers callable across the cluster, function by function.
+
+**Audit.** Every change made through the admin services (files, apps, domains, media, node restarts, and the writes sent to workers: files, plugins, jobs, tasks) is written to `log_audit` through the `logs.audit` event, with the admin's name and what was sent. File content is not kept in the log; the versions hold it.
+
+
+**Event log.** With `ENABLE_EVENT_LOG=true` every event fired in the cluster is recorded in `log_sysevents` (logdb): its name, `emit` or `broadcast`, the node, service and action that fired it, the plugin, the app, the user, the trace id and the payload. It is a Moleculer middleware (`api/helpers/eventtap.js` on the gateways, `helpers/eventtap.js` on the workers). The workers send their rows to a gateway in the event `logs.event`, and rows are written in the background every 2 seconds. Events starting with `$` (Moleculer's own) and `logs.event` are never recorded, and `EVENT_LOG_EXCLUDE` (default `logs.*,system.request_completed`, `*` is a wildcard) leaves out the busy ones. Passwords, tokens, keys and the like in a payload are replaced by `***`, and a payload is cut at `EVENT_LOG_PAYLOAD_BYTES` (8000). The table is created by the DB migration from `misc/dbschema/schema_logdb_100.json`; read it with `admin.events` and clean it with `admin.events.purge`. An event fired with `broker.emit` outside an action has no service, action or user, only the node. A `broadcastLocal` is not recorded.

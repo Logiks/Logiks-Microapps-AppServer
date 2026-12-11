@@ -61,6 +61,7 @@ module.exports = {
 					media: true,
 					plugins: true,
 					nodes: level === "platform",
+					events: level === "platform",
 					system: level === "platform"
 				};
 

@@ -1,25 +1,46 @@
 "use strict";
 
-// In-memory worker registry (use Redis/DB in prod if needed)
-const SERVICE_WORKERS = new Map();
+// Registered workers. They are kept in Redis, so every gateway sees the same workers and a heartbeat
+// which reaches another gateway still counts. A worker which stops sending heartbeats drops out after
+// WORKER_TTL seconds. Without Redis (a single gateway in development) the local map is used.
+const LOCAL_WORKERS = new Map();
+const WORKER_TTL = 180;
+const redisReady = () => _CACHE.cacheStatus() === "ready";
+const workerKey = nodeID => `cluster:worker:${nodeID}`;
 
-const ROUTE_MAP = {};
-const MAX_ROUTE_KEYS = 500;
+async function saveWorker(worker) {
+	LOCAL_WORKERS.set(worker.nodeID, worker);
+	await _CACHE.storeDataEx(workerKey(worker.nodeID), worker, WORKER_TTL);
+}
 
-// Query string removed, and ids (numbers, UUIDs, long hex or random-looking segments) replaced by ":id",
-// so /api/files/preview/123 and /api/files/preview/456 count as one route
-function normalizeRoutePath(path) {
-	return String(path || "")
-		.split("?")[0]
-		.split("/")
-		.map(seg => (/^\d+$/.test(seg) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || seg.length >= 24) ? ":id" : seg)
-		.join("/")
-		.substring(0, 200);
+async function getWorker(nodeID) {
+	if (!redisReady()) return LOCAL_WORKERS.get(nodeID) || null;
+
+	const stored = await _CACHE.fetchDataSync(workerKey(nodeID), null);
+	return (stored && typeof stored === "object") ? stored : null;
+}
+
+async function removeWorker(nodeID) {
+	LOCAL_WORKERS.delete(nodeID);
+	if (redisReady()) await _CACHE.deleteKey(workerKey(nodeID));
+}
+
+// All workers as a Map of nodeID -> worker. With Redis only what Redis holds counts, so a worker whose
+// heartbeats stopped drops out; the local list is for a single gateway without Redis.
+async function allWorkers() {
+	if (!redisReady()) return new Map(LOCAL_WORKERS);
+
+	const workers = new Map();
+	for (const key of await _CACHE.listCacheKeys("cluster:worker:*")) {
+		const worker = await _CACHE.fetchDataSync(key, null);
+		if (worker && typeof worker === "object" && worker.nodeID) workers.set(worker.nodeID, worker);
+	}
+	return workers;
 }
 
 // Cluster actions may only be used by a node that registered with the cluster token, or by a platform admin
-function isRegisteredWorkerCall(ctx, nodeID) {
-	return SERVICE_WORKERS.has(nodeID) && ctx.nodeID === nodeID;
+async function isRegisteredWorkerCall(ctx, nodeID) {
+	return ctx.nodeID === nodeID && !!(await getWorker(nodeID));
 }
 function isPlatformAdminCall(ctx) {
 	return !!ctx.meta.user && _isPlatformAdmin(ctx.meta.user);
@@ -74,7 +95,7 @@ module.exports = {
 					};
 				}
 
-                SERVICE_WORKERS.set(w.nodeID, {
+                await saveWorker({
 					...w,
 					status: "active",
 					lastSeen: Date.now()
@@ -120,13 +141,11 @@ module.exports = {
 				color: "string",
 				ts: "number"
 			},
-			handler: (ctx) => {
+			handler: async (ctx) => {
 				const w = ctx.params;
-				if(!SERVICE_WORKERS) return { ok: true };
-				const existing = SERVICE_WORKERS.get(w.nodeID);
-				if (existing && isRegisteredWorkerCall(ctx, w.nodeID)) {
-					existing.lastSeen = w.ts;
-					SERVICE_WORKERS.set(w.nodeID, existing);
+				const existing = await getWorker(w.nodeID);
+				if (existing && await isRegisteredWorkerCall(ctx, w.nodeID)) {
+					await saveWorker({ ...existing, lastSeen: w.ts });
 				}
 				return { ok: true };
 			}
@@ -139,25 +158,21 @@ module.exports = {
 			params: {
 				nodeID: "string"
 			},
-			handler: (ctx) => {
-				//console.log("drainWorker", ctx.params, SERVICE_WORKERS);
+			handler: async (ctx) => {
 				const { nodeID } = ctx.params;
-				if(!SERVICE_WORKERS) return { ok: true };
 
-				if(!isRegisteredWorkerCall(ctx, nodeID) && !isPlatformAdminCall(ctx)) {
+				if(!(await isRegisteredWorkerCall(ctx, nodeID)) && !isPlatformAdminCall(ctx)) {
 					throw new LogiksError("Not allowed to drain this node", 403, "FORBIDDEN");
 				}
 
-				const worker = SERVICE_WORKERS.get(nodeID);
+				const worker = await getWorker(nodeID);
 				if (worker) {
 					worker.status = "draining";
 					LOGGER.get("server").warn("🚫 Worker draining", worker);
 
-					SERVICE_WORKERS.set(nodeID, worker);
+					await saveWorker(worker);
 
-					setTimeout(function() {
-						SERVICE_WORKERS.delete(nodeID);
-					}, 5000);
+					setTimeout(() => removeWorker(nodeID).catch(() => {}), 5000).unref();
 				}
 
 				return { ok: true };
@@ -175,8 +190,8 @@ module.exports = {
 			params: {
 				color: { type: "string", enum: ["blue", "green"] }
 			},
-			handler(ctx) {
-				const fromWorker = SERVICE_WORKERS.has(ctx.nodeID);
+			async handler(ctx) {
+				const fromWorker = !!(await getWorker(ctx.nodeID));
 				if(!fromWorker && !isPlatformAdminCall(ctx)) {
 					throw new LogiksError("Platform admin access only", 403, "FORBIDDEN_PLATFORM_ADMIN_ONLY");
 				}
@@ -283,6 +298,7 @@ module.exports = {
 			},
 			handler: async (ctx) => {
 				const { nodeID, more } = ctx.params;
+				const SERVICE_WORKERS = await allWorkers();
 				
 				var RESULTS = {};
 
@@ -329,9 +345,9 @@ module.exports = {
 			}
 		},
 
-		policyCatalog: function() {
+		policyCatalog: async function() {
 			var RESULTS = {};
-			SERVICE_WORKERS.forEach((node, key) => {
+			(await allWorkers()).forEach((node, key) => {
 				RESULTS = {...RESULTS, ...node.policies}
 			});
 

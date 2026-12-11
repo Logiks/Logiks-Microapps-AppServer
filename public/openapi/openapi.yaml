@@ -2375,6 +2375,52 @@ paths:
           description: Success
       security:
       - BearerAuth: []
+  /api/admin/apps/domains/add:
+    post:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.apps.addDomain
+      operationId: admin.apps.addDomain
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                host:
+                  type: string
+                appid:
+                  type: string
+                blocked:
+                  type: boolean
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/apps/domains/remove:
+    post:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.apps.removeDomain
+      operationId: admin.apps.removeDomain
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                host:
+                  type: string
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
   /api/admin/nodes/jobs/control:
     post:
       tags:
@@ -2423,6 +2469,35 @@ paths:
           description: Success
       security:
       - BearerAuth: []
+  /api/admin/nodes/jobs/start:
+    post:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.nodes.jobStart
+      operationId: admin.nodes.jobStart
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nodeId:
+                  type: string
+                type:
+                  type: string
+                params:
+                  type: object
+                title:
+                  type: string
+                key:
+                  type: string
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
   /api/admin/nodes/tasks/control:
     post:
       tags:
@@ -2455,6 +2530,68 @@ paths:
       parameters: []
       summary: admin.nodes.task
       operationId: admin.nodes.task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nodeId:
+                  type: string
+                name:
+                  type: string
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/nodes/tasks/schedule:
+    post:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.nodes.taskSchedule
+      operationId: admin.nodes.taskSchedule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nodeId:
+                  type: string
+                name:
+                  type: string
+                handler:
+                  type: string
+                longjob:
+                  type: string
+                cron:
+                  type: string
+                every:
+                  type: string
+                at:
+                  type: string
+                tz:
+                  type: string
+                params:
+                  type: object
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/nodes/tasks/unschedule:
+    post:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.nodes.taskUnschedule
+      operationId: admin.nodes.taskUnschedule
       requestBody:
         required: true
         content:
@@ -2612,6 +2749,27 @@ paths:
               type: object
               properties:
                 nodeId:
+                  type: string
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/apps/domains:
+    get:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.apps.domains
+      operationId: admin.apps.domains
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                appid:
                   type: string
       responses:
         '200':
@@ -2787,6 +2945,85 @@ paths:
           description: Success
       security:
       - BearerAuth: []
+  /api/admin/events/log:
+    get:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.events.log
+      operationId: admin.events.log
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                source:
+                  type: string
+                plugin:
+                  type: string
+                user:
+                  type: string
+                appid:
+                  type: string
+                since:
+                  type: string
+                until:
+                  type: string
+                limit:
+                  type: number
+                offset:
+                  type: number
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/events/purge:
+    post:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.events.purge
+      operationId: admin.events.purge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                days:
+                  type: number
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/events/summary:
+    get:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.events.summary
+      operationId: admin.events.summary
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hours:
+                  type: number
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
   /api/admin/files/content:
     get:
       tags:
@@ -2867,6 +3104,37 @@ paths:
                   type: string
                 version:
                   type: string
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/files/sync:
+    post:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.files.syncFiles
+      operationId: admin.files.syncFiles
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                area:
+                  type: enum
+                app:
+                  type: string
+                file:
+                  type: string
+                from:
+                  type: string
+                to:
+                  type: string
+                deleteMissing:
+                  type: boolean
       responses:
         '200':
           description: Success

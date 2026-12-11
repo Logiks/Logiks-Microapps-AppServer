@@ -18,6 +18,8 @@
 //
 // Cache: after every change the event admin.files.changed goes to all gateways, and application.service
 // forgets the cached theme, pages and menus of what changed. Browsers may still keep what they were sent.
+//
+// syncFiles copies files from one gateway to another.
 
 "use strict";
 
@@ -26,6 +28,7 @@ const path = require("path");
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_VERSIONS = 20;
+const MAX_SYNC_FILES = 500;
 
 const AREAS = ["apps", "themes", "webhelpers", "automators"];
 const TENANT_AREAS = ["apps"];
@@ -77,6 +80,71 @@ module.exports = {
 
 					return { file: item.file, encoding, content: fs.readFileSync(item.target, encoding) };
 				});
+			}
+		},
+
+		// Copies files from one gateway to another, so the gateways can be kept alike without git or shared storage.
+		// One file when file is given, otherwise everything of the area (or app). Files which are already the same
+		// are skipped. With deleteMissing (whole area or app only) the files which only the target has are deleted there,
+		// their old content stays in the versions.
+		syncFiles: {
+			rest: {
+				method: "POST",
+				path: "/sync"
+			},
+			params: {
+				area: { type: "enum", values: AREAS },
+				app: { type: "string", optional: true },
+				file: { type: "string", optional: true },
+				from: "string",
+				to: "string",
+				deleteMissing: { type: "boolean", optional: true }
+			},
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				const { area, app, file, from, to } = ctx.params;
+				if (from === to) throw new LogiksError("Choose two different gateways", 400, "SAME_GATEWAY");
+
+				const files = file ? [file] : flatten((await ctx.call("admin.files.tree", { area, app, nodeId: from })).files);
+				if (files.length > MAX_SYNC_FILES) {
+					throw new LogiksError(`Too many files to sync at once (${MAX_SYNC_FILES} at most), sync a part`, 413, "TOO_MANY_FILES");
+				}
+
+				const result = { copied: [], skipped: [], deleted: [], failed: [] };
+				for (const name of files) {
+					try {
+						const source = await ctx.call("admin.files.getFile", { area, app, file: name, encoding: "base64", nodeId: from });
+						const same = await ctx.call("admin.files.getFile", { area, app, file: name, encoding: "base64", nodeId: to })
+							.then(other => other.content === source.content, () => false);
+
+						if (same) {
+							result.skipped.push(name);
+						} else {
+							await ctx.call("admin.files.putFile", { area, app, file: name, content: source.content, encoding: "base64", nodeId: to });
+							result.copied.push(name);
+						}
+					} catch (err) {
+						result.failed.push({ file: name, error: err.message });
+					}
+				}
+
+				// Files which only the other gateway has. The old content stays in its versions.
+				if (ctx.params.deleteMissing && !file) {
+					const there = flatten((await ctx.call("admin.files.tree", { area, app, nodeId: to })).files);
+
+					for (const name of there.filter(n => !files.includes(n))) {
+						try {
+							await ctx.call("admin.files.deleteFile", { area, app, file: name, nodeId: to });
+							result.deleted.push(name);
+						} catch (err) {
+							result.failed.push({ file: name, error: err.message });
+						}
+					}
+				}
+
+				_WORKERS.audit(ctx, "ADMIN_FILES_SYNCED", "files", `${area}/${app || ""}: ${from} -> ${to}`, { file, ...result });
+				return result;
 			}
 		},
 
@@ -254,6 +322,11 @@ function assertEditable() {
 // Files and versions
 // ---------------------------------------------------------------------------
 
+// Paths of all files in a tree
+function flatten(nodes) {
+	return nodes.flatMap(n => n.type === "folder" ? flatten(n.children) : [n.path]);
+}
+
 // Hidden files, node_modules and symbolic links are not listed
 function tree(dir, parent = "") {
 	if (!fs.existsSync(dir)) return [];
@@ -305,7 +378,7 @@ function saveVersion(item) {
 }
 
 function changed(ctx, what, item, backup) {
-	ctx.broker.logger.warn(`FILE_${what} ${item.area}/${item.owner} ${item.file} by ${ctx.meta.user?.username || "unknown"}`);
+	_WORKERS.audit(ctx, `ADMIN_FILE_${what}`, "files", `${item.area}/${item.owner}/${item.file}`);
 
 	// Every gateway keeps its own cache of themes, pages and menus, so all of them are told
 	ctx.broker.broadcast("admin.files.changed", { area: item.area, app: item.owner, file: item.file });

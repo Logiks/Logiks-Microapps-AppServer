@@ -460,6 +460,11 @@ module.exports = {
         "admin.files.changed"(ctx) {
             const payload = ctx.params;
             forgetCachedFiles(payload);
+        },
+
+        // Sent by admin.apps when a domain is added or removed
+        "admin.domains.changed"() {
+            BASEAPP.clearDomains();
         }
     },
     methods: {

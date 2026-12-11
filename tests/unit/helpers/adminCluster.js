@@ -27,6 +27,15 @@ function setGlobals(root) {
 	global.SAFEPATH = require("../../../api/helpers/safepath");
 	global.UPLOADS = require("../../../api/controllers/uploads");
 	global.BASEAPP = { listApplications: () => global.__apps || [], saveApplication: e => { global.__apps = [...(global.__apps || []).filter(a => a.appid !== e.appid), e]; }, removeApplication: id => { const n = (global.__apps || []).length; global.__apps = (global.__apps || []).filter(a => a.appid !== id); return global.__apps.length < n; }, getAppInfo: async id => (global.__apps || []).find(a => a.appid === id) || false };
+	// lgks_domains as a list
+	global.__domains = [];
+	global.MISC = { generateDefaultDBRecord: () => ({ guid: "g" }) };
+	global._DB = {
+		db_selectQ: async (db, table, cols, where) => ({ results: global.__domains.filter(d => Object.entries(where || {}).every(([k, v]) => d[k] === v)) }),
+		db_insertQ1: async (db, table, row) => { global.__domains.push(row); return { status: "success" }; },
+		db_deleteQ: async (db, table, where) => { global.__domains = global.__domains.filter(d => d.domain_host !== where.domain_host); return { status: "success" }; }
+	};
+	global.EVENTTAP = require("../../../api/helpers/eventtap");
 	global.APPLICATION = require("../../../api/controllers/application");
 	require("../../../api/commons");
 }
@@ -96,8 +105,8 @@ function fakeWorkerServices(broker, calls) {
 			restart: () => ({ message: "Restart initiated" }),
 			listPlugins: () => ({ plugins: [{ name: "demo", version: "1.0", description: "Demo plugin", problem: null, routes: [] }] })
 		}),
-		service("worker.jobs", { list: () => ({ total: 0, jobs: [] }), get: ctx => ({ job: { id: ctx.params.id } }), cancel: () => ({ job: {} }), pause: () => ({ job: {} }), resume: () => ({ job: {} }), retry: () => ({ job: {} }) }),
-		service("worker.tasks", { list: () => ({ total: 0, tasks: [] }), get: ctx => ({ task: { name: ctx.params.name } }), runNow: () => ({ task: {} }), enable: () => ({ task: {} }), disable: () => ({ task: {} }) }),
+		service("worker.jobs", { list: () => ({ total: 0, jobs: [] }), get: ctx => ({ job: { id: ctx.params.id } }), start: ctx => ({ job: { id: "j9", type: ctx.params.type } }), cancel: () => ({ job: {} }), pause: () => ({ job: {} }), resume: () => ({ job: {} }), retry: () => ({ job: {} }) }),
+		service("worker.tasks", { list: () => ({ total: 0, tasks: [] }), get: ctx => ({ task: { name: ctx.params.name } }), schedule: ctx => ({ task: { name: ctx.params.name } }), unschedule: ctx => ({ removed: ctx.params.name }), runNow: () => ({ task: {} }), enable: () => ({ task: {} }), disable: () => ({ task: {} }) }),
 		service("worker.files", { listFiles: () => ({ files: [] }), getFile: () => ({ content: "x" }), putFile: () => ({ status: "success" }), deleteFile: () => ({ status: "success" }), getVers: () => ({ versions: [] }), revertFile: () => ({ status: "success" }) }),
 		service("worker.plugins", { info: () => ({}), dbTables: () => ({ tables: [] }), copy: () => ({ status: "success" }), move: () => ({ status: "success" }), delete: () => ({ status: "success" }), listDeleted: () => ({ plugins: [] }), restore: () => ({ status: "success" }) }),
 		service("worker.dev", { validatePlugin: ctx => ({ pluginid: ctx.params.plugin, status: "pass" }), validateAll: () => ({ status: "pass", plugins: [] }), analyseQueries: () => ({ total: 0, flagged: [] }), logs: () => ({ available: true, out: [], error: [] }) })

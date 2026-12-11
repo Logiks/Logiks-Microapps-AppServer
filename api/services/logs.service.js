@@ -26,6 +26,12 @@ module.exports = {
 
     events: {
         //All Log Event Listeners
+
+        //Rows of log_sysevents which the workers collected (see helpers/eventtap.js)
+        "logs.event"(ctx) {
+            EVENTTAP.record(ctx.params.rows);
+        },
+
         async "logs.audit"(ctx) {
             const payload = ctx.params;
             // log_info("LOGS_AUDIT", payload);
