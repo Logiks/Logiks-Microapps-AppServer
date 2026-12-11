@@ -85,6 +85,27 @@ module.exports = {
         console.log("\x1b[36m%s\x1b[0m",`Post Initalization Completed`);
     },
 
+    //All applications of applications.json (a copy, so the caller cannot change it)
+    listApplications: function() {
+        return _.cloneDeep(Array.isArray(applicationData) ? applicationData : []);
+    },
+
+    //Adds an application to applications.json, or replaces the one with the same appid
+    saveApplication: function(entry) {
+        const list = this.listApplications().filter(a => a.appid !== entry.appid);
+        list.push(entry);
+        writeApplications(list);
+    },
+
+    //Removes an application from applications.json, returns false when it is not there
+    removeApplication: function(appID) {
+        const list = this.listApplications();
+        const rest = list.filter(a => a.appid !== appID);
+        if(rest.length === list.length) return false;
+        writeApplications(rest);
+        return true;
+    },
+
     getAppInfo: async function(appID) {
         //var selectedApplication = applicationData.filter(a=>a.domain.indexOf(serverHost)>=0);
         var selectedApplication = applicationData.filter(a=>a.appid==appID);
@@ -109,4 +130,24 @@ module.exports = {
 
         return domainMap[serverHost];
     }
+}
+
+
+//Writes applications.json and uses it at once. The old file is kept in temp/files/applications/ (newest 20)
+function writeApplications(list) {
+    const file = "misc/applications.json";
+    const backups = "temp/files/applications";
+
+    fs.mkdirSync(backups, { recursive: true });
+    if(fs.existsSync(file)) {
+        fs.copyFileSync(file, path.join(backups, `applications.json.${Date.now()}`));
+        fs.readdirSync(backups).sort().slice(0, -20).forEach(f => fs.rmSync(path.join(backups, f)));
+    }
+
+    //write next to the file and rename, so a crash never leaves half a file
+    fs.writeFileSync(file + ".tmp", JSON.stringify(list, null, 4));
+    fs.renameSync(file + ".tmp", file);
+
+    applicationData = list;
+    domainMap = {};
 }

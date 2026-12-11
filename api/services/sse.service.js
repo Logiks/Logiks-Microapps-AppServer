@@ -176,7 +176,8 @@ module.exports = {
 
     events: {
         //use SSE.broadcast to send events to all clients
-        "sse.push"(payload) {
+        "sse.push"(ctx) {
+            const payload = ctx.params;
             if(!clients.get(payload.id)) return;
 
             this.sendEvent(

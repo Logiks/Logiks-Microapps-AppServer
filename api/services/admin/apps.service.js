@@ -1,47 +1,313 @@
-//For managing applications on server
+// Applications of this AppServer: the folders under misc/apps/ and their entries in applications.json.
+//
+//   list, info     tenant admins see their own app, platform admins see all apps
+//   create, register, unregister, delete, deleted, restore     platform admins only
+//
+// A deleted app is not erased, its folder is moved to temp/apps/ and can be restored.
+// Creating or deleting a folder does not touch applications.json. register and unregister do that, and
+// they are used at once, without a restart. The domains table (which domain opens which app) is not touched.
+// An app which is still in applications.json cannot be deleted.
+//
+// Each gateway has its own misc/ folder, so send nodeId to work on a particular gateway.
+// Creating and changing needs ENABLE_FILE_EDIT=true in the .env of the gateway.
+// The files inside an app are managed by admin.files (area "apps").
+
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+
+const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const APP_FOLDERS = ["components", "i18n", "layouts", "menus", "pages"];
+
+const NODE = { nodeId: { type: "string", optional: true } };
 
 module.exports = {
 	name: "admin.apps",
 
 	actions: {
-        //Manage apps
-        apps: {
-            rest: {
-                method: "POST",
-                // path: "/:task?/:appid?"
-                path: "{/:task}{/:appid}"
-            },
-            params: {},
-            async handler(ctx) {
-                ctx.call("admin.verifyAdmin", {}, { meta: ctx.meta })
-                
-                switch(ctx.params.task) {
-                    case "create":
-                        break;
-                    case "delete":
-                        break;
-                    case "update":
-                        break;
-                    case "info":
-                        var appInfo = APPLICATION.getAppInfo(ctx.params.appid);
+		// Platform admin: all apps, from the folders and from applications.json. Tenant admin: their own app.
+		list: {
+			rest: {
+				method: "GET",
+				path: "/"
+			},
+			params: NODE,
+			async handler(ctx) {
+				const level = await ctx.call("admin.verifyAdmin", { level: "tenant" });
 
-                        appInfo.appFolder = fs.existsSync(`plugins/${ctx.params.appid}`);
+				return await _WORKERS.onGateway(ctx, () => {
+					const registered = BASEAPP.listApplications();
+					const own = ctx.meta.appInfo?.appid;
 
-                        return appInfo;
-                        break;
-                    case "list":
-                        return APPLICATION.getAppList();
-                        break;
-                    default:
-                        return {"status": "okay", "commands": [
-                            "list",
-                            "create",
-                            "delete",
-                            "update",
-                            "info"
-                        ]};
-                }
-            }
-        },
-    }
+					const appids = new Set([...appFolders(), ...registered.map(a => a.appid)]);
+
+					return [...appids]
+						.filter(appid => level === "platform" || appid === own)
+						.sort()
+						.map(appid => summarise(appid, registered.find(a => a.appid === appid)));
+				});
+			}
+		},
+
+		info: {
+			rest: {
+				method: "GET",
+				path: "/info"
+			},
+			params: { ...NODE, appid: "string" },
+			async handler(ctx) {
+				const level = await ctx.call("admin.verifyAdmin", { level: "tenant" });
+
+				return await _WORKERS.onGateway(ctx, () => {
+					const appid = ctx.params.appid;
+
+					if (level === "tenant" && appid !== ctx.meta.appInfo?.appid) {
+						throw new LogiksError("Not allowed for this app", 403, "FORBIDDEN_APP");
+					}
+
+					const entry = BASEAPP.listApplications().find(a => a.appid === appid);
+					const folder = appPath(appid);
+					if (!entry && !fs.existsSync(folder)) throw new LogiksError("App not found", 404, "APP_NOT_FOUND", { appid });
+
+					const result = {
+						...summarise(appid, entry),
+						folders: fs.existsSync(folder) ? countFiles(folder) : null
+					};
+
+					// The whole applications.json entry is for platform admins only
+					if (level === "platform") result.entry = entry || null;
+
+					return result;
+				});
+			}
+		},
+
+		// A new app folder with the usual sub folders, or a copy of another app when copyFrom is given
+		create: {
+			rest: {
+				method: "POST",
+				path: "/create"
+			},
+			params: { ...NODE, appid: "string", copyFrom: { type: "string", optional: true } },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				return await _WORKERS.onGateway(ctx, () => {
+					assertEditable();
+
+					const target = newAppPath(ctx.params.appid);
+
+					if (ctx.params.copyFrom) {
+						fs.cpSync(existingAppPath(ctx.params.copyFrom), target, { recursive: true });
+					} else {
+						APP_FOLDERS.forEach(name => fs.mkdirSync(path.join(target, name), { recursive: true }));
+					}
+
+					return changed(ctx, "CREATED", ctx.params.appid);
+				});
+			}
+		},
+
+		// Adds or changes the entry of an app in applications.json (the folder must exist)
+		register: {
+			rest: {
+				method: "POST",
+				path: "/register"
+			},
+			params: { ...NODE, appid: "string", entry: "object" },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				return await _WORKERS.onGateway(ctx, () => {
+					assertEditable();
+					existingAppPath(ctx.params.appid);
+
+					BASEAPP.saveApplication({ ...ctx.params.entry, appid: ctx.params.appid });
+
+					return changed(ctx, "REGISTERED", ctx.params.appid);
+				});
+			}
+		},
+
+		// Takes an app out of applications.json, its folder stays
+		unregister: {
+			rest: {
+				method: "POST",
+				path: "/unregister"
+			},
+			params: { ...NODE, appid: "string" },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				return await _WORKERS.onGateway(ctx, () => {
+					assertEditable();
+
+					if (!BASEAPP.removeApplication(ctx.params.appid)) {
+						throw new LogiksError("App is not in applications.json", 404, "APP_NOT_REGISTERED");
+					}
+
+					return changed(ctx, "UNREGISTERED", ctx.params.appid);
+				});
+			}
+		},
+
+		// Moves the app folder out of misc/apps, so it can be restored
+		delete: {
+			rest: {
+				method: "POST",
+				path: "/delete"
+			},
+			params: { ...NODE, appid: "string" },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				return await _WORKERS.onGateway(ctx, async () => {
+					assertEditable();
+
+					const source = existingAppPath(ctx.params.appid);
+
+					if (await BASEAPP.getAppInfo(ctx.params.appid)) {
+						throw new LogiksError("The app is still in applications.json, remove it there first", 409, "APP_IN_USE");
+					}
+
+					const deleted = `${ctx.params.appid}-${Date.now()}`;
+					fs.mkdirSync(trashPath(), { recursive: true });
+					fs.renameSync(source, path.join(trashPath(), deleted));
+
+					return { ...changed(ctx, "DELETED", ctx.params.appid), deleted };
+				});
+			}
+		},
+
+		deleted: {
+			rest: {
+				method: "GET",
+				path: "/deleted"
+			},
+			params: NODE,
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				return await _WORKERS.onGateway(ctx, () => {
+					if (!fs.existsSync(trashPath())) return { apps: [] };
+
+					const apps = fs.readdirSync(trashPath(), { withFileTypes: true })
+						.filter(e => e.isDirectory())
+						.map(e => ({
+							deleted: e.name,
+							appid: e.name.replace(/-\d+$/, ""),
+							date: new Date(Number(e.name.match(/-(\d+)$/)?.[1])).toISOString()
+						}));
+
+					return { apps };
+				});
+			}
+		},
+
+		// Brings a deleted app back, under its old name or a new one
+		restore: {
+			rest: {
+				method: "POST",
+				path: "/restore"
+			},
+			params: { ...NODE, deleted: "string", to: { type: "string", optional: true } },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				return await _WORKERS.onGateway(ctx, () => {
+					assertEditable();
+
+					const source = path.join(trashPath(), path.basename(ctx.params.deleted));
+					if (!fs.existsSync(source)) throw new LogiksError("Deleted app not found", 404, "DELETED_APP_NOT_FOUND");
+
+					const appid = ctx.params.to || ctx.params.deleted.replace(/-\d+$/, "");
+					fs.renameSync(source, newAppPath(appid));
+
+					return changed(ctx, "RESTORED", appid);
+				});
+			}
+		}
+	}
+};
+
+// ---------------------------------------------------------------------------
+
+function appsPath() {
+	return path.join(CONFIG.ROOT_PATH, "misc", "apps");
+}
+
+// Folders of misc/apps, leaving out hidden ones and the ones switched off with a z_, x_ or temp_ prefix
+function appFolders() {
+	if (!fs.existsSync(appsPath())) return [];
+
+	return fs.readdirSync(appsPath(), { withFileTypes: true })
+		.filter(e => e.isDirectory() && !e.name.startsWith(".") && !["z", "x", "temp"].includes(e.name.split("_")[0]))
+		.map(e => e.name);
+}
+
+function trashPath() {
+	return path.join(CONFIG.ROOT_PATH, "temp", "apps");
+}
+
+function appPath(appid) {
+	if (typeof appid !== "string" || !APP_NAME.test(appid)) {
+		throw new LogiksError("Invalid app name", 400, "INVALID_APP", { appid });
+	}
+	return path.join(appsPath(), appid);
+}
+
+function existingAppPath(appid) {
+	const folder = appPath(appid);
+	if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
+		throw new LogiksError("App not found", 404, "APP_NOT_FOUND", { appid });
+	}
+	return folder;
+}
+
+function newAppPath(appid) {
+	const folder = appPath(appid);
+	if (fs.existsSync(folder)) throw new LogiksError("An app with this name already exists", 409, "APP_EXISTS", { appid });
+	return folder;
+}
+
+function assertEditable() {
+	if (process.env.ENABLE_FILE_EDIT !== "true") {
+		throw new LogiksError("File editing is disabled on this server", 403, "FILE_EDIT_DISABLED");
+	}
+}
+
+// What a tenant admin may know about an app
+function summarise(appid, entry) {
+	return {
+		appid,
+		hasFolder: fs.existsSync(path.join(appsPath(), appid)),
+		registered: !!entry,
+		name: entry?.name,
+		env: entry?.env,
+		version: entry?.vers,
+		theme: entry?.theme,
+		access: entry?.access
+	};
+}
+
+// Number of files in each sub folder of an app
+function countFiles(folder) {
+	const count = dir => fs.readdirSync(dir, { withFileTypes: true })
+		.reduce((total, e) => total + (e.isDirectory() ? count(path.join(dir, e.name)) : 1), 0);
+
+	return Object.fromEntries(
+		fs.readdirSync(folder, { withFileTypes: true })
+			.filter(e => e.isDirectory() && !e.name.startsWith("."))
+			.map(e => [e.name, count(path.join(folder, e.name))])
+	);
+}
+
+function changed(ctx, what, appid) {
+	ctx.broker.logger.warn(`APP_${what} ${appid} by ${ctx.meta.user?.username || "unknown"}`);
+
+	// The gateways forget the pages and menus they cached for this app
+	ctx.broker.broadcast("admin.files.changed", { area: "apps", app: appid });
+
+	return { status: "success", appid };
 }

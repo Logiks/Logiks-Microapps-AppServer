@@ -105,7 +105,7 @@ At boot, the three JSON sources plus the env are merged into the global `CONFIG`
 
 ### Control Layer
 
-The "Control Layer" mentioned in the master outline refers to the *admin services* under [api/services/admin/](../api/services/admin/) — `admin.service.js`, `apps.service.js`, `controls.service.js`, `nodes.service.js`, `files.service.js`, `media.service.js`, `plugins.service.js`. These expose admin-scoped actions to the cluster operator: list/install/remove microapps, inspect node health, manage uploaded media, etc.
+The "Control Layer" mentioned in the master outline refers to the *admin services* under [api/services/admin/](../api/services/admin/) — `admin.service.js`, `apps.service.js`, `dev.service.js`, `files.service.js`, `media.service.js`, `nodes.service.js`, `plugins.service.js` and `workers.service.js`. They expose admin actions to two kinds of admin, the cluster operator (platform admin) and the admin of one tenant, depending on who is logged in: monitor and restart nodes, work with plugins on the workers, manage the apps, files and media of the server. See [§6.1](06-core-services-and-apis.md) for who can do what.
 
 There is no separate Control Center UI shipped in this repo. The admin services are the API surface; a AdminCP microapp is there to be user as Control Layer.
 
@@ -192,6 +192,7 @@ The full vocabulary from [env_sample](../env_sample):
 | `RATE_LIMIT_MAX` | no | `300` | Max requests per identifier per window |
 | `SESSION_SECRET` | yes in production | — | Express session signing key. The server refuses to start in production without it; development falls back to a fixed placeholder |
 | `MIGRATION_MODE` | no | — | `IMPORT` to apply schema, `EXPORT` to dump current DB |
+| `ENABLE_FILE_EDIT` | no | `false` | When `true`, admins can add, change and delete files under `misc/` and `public/media/` through `admin.files`, `admin.apps` and `admin.media` |
 
 ### Secrets / Keys Management
 
@@ -215,7 +216,7 @@ Reloading of `.env`, `config.json`, or `system.json` requires a process restart.
 
 ### Control Center Variables
 
-The admin services (`admin.controls`, `admin.controls.set`, etc.) expose a key-value store for runtime-tunable variables backed by the `sys_settings` MySQL table. Microapps read these through [api/controllers/settings.js](../api/controllers/settings.js). Changes propagate via the broker cache (invalidate on write).
+Runtime-tunable variables are kept in the database and read through [api/controllers/settings.js](../api/controllers/settings.js) and the `CTRLCENTER` helper ([api/helpers/ctrlcenter.js](../api/helpers/ctrlcenter.js), table `lgks_ctrlcenter`). The admin services do not expose them yet.
 
 ---
 

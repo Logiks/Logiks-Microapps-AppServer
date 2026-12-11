@@ -28,6 +28,17 @@ global.CONFIG = global.CONFIG || Object.assign(
 // auth.service.js and _replaceCtx use the session variable helper; it touches no globals until called
 global.SESSVAR = global.SESSVAR || require("../../../api/helpers/sessvar");
 
+// Defined in api/server.js in the real app
+if (!global.LogiksError) {
+	const { MoleculerError } = require("moleculer").Errors;
+	global.LogiksError = class LogiksError extends MoleculerError {
+		constructor(message = "Source Not Found", errCode = 404, errShortName = "INTERNAL_ONLY", errObj = {}) {
+			super(message, errCode, errShortName, errObj);
+			this.name = "LogiksError";
+		}
+	};
+}
+
 // auth.service.js wires a Redis error listener on `_CACHE.getRedisInstance()`
 // at require time. A fake stub is enough to satisfy that shape without a
 // live Redis connection.

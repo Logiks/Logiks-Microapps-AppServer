@@ -104,7 +104,7 @@ Worker health surfaces through:
 1. **Heartbeats** — `heartbeatInterval: 10s`, `heartbeatTimeout: 30s`. A node that misses three heartbeats is removed from the registry.
 2. **Periodic broker ping** — every 5 minutes, the broker pings every other node and logs RTT ([api/server.js:1285-1288](../api/server.js#L1285-L1288)).
 3. **Circuit breaker** — per-action; if more than 50% of calls fail within a 60s window (with at least 10 calls), the breaker opens and subsequent calls fail fast ([api/server.js:110-115](../api/server.js#L110-L115)).
-4. **Per-Worker `health` action** — implement it on each Worker to expose detailed state.
+4. **Per-Worker `worker.node.healthCheck`** — plugins that failed to load, how late the AppServer heartbeat is, and event loop lag. Read it through `admin.nodes.info`.
 
 ### Worker Monitoring
 
@@ -113,9 +113,23 @@ The broker is configured with `metrics: true` ([api/server.js:122](../api/server
 To export metrics:
 
 - Add a metrics reporter (Prometheus, Datadog, StatsD) via the broker `metrics` config.
-- Or expose `$node.metrics` through an admin action and scrape it.
+- Or scrape `$node.metrics` through the broker.
 
 Application logs land in `logs/` (daily rotated Winston files). Audit logs land in `logdb.log_audit`. Request logs (if enabled via `config.json.log_requests`) land in `logdb.log_activities`.
+
+### Operating Workers from the AppServer
+
+A Worker hosts a set of control services, `worker.node`, `worker.files`, `worker.plugins`, `worker.dev`, `worker.jobs` and `worker.tasks` (in the Worker's `services/worker/`). Only a gateway can call them. The AppServer's admin services call them for the admin UI:
+
+| Admin service | Calls | Used for |
+|---|---|---|
+| `admin.nodes` | `worker.node`, `worker.jobs`, `worker.tasks` | Node list and health, restart, long jobs and scheduled tasks |
+| `admin.plugins` | `worker.node`, `worker.files`, `worker.plugins` | Plugins, their files and versions, tables, copy / move / delete |
+| `admin.dev` | `worker.dev` | Plugin validation, query analysis, logs |
+
+**Restart.** `admin.nodes.restart` restarts one node, `admin.nodes.rollingRestart` restarts workers, then the other gateways, then the gateway that received the request, one at a time. It waits for each node to come back (up to 90s) and stops if one does not. It runs in the background, `admin.nodes.restartStatus` shows progress, and a Redis lock allows one at a time. A node restarts by sending itself SIGTERM, which drains it like any other stop, and then **PM2, Docker or Kubernetes must start it again**. A Worker refuses to restart when it runs under none of them.
+
+**Editing plugin files.** Files changed through `admin.plugins` are versioned by the Worker (`temp/files/` on the Worker) and need `ENABLE_FILE_EDIT=true` there. Changes to `api.js`, `routes.json`, `logiks.json` and menus take effect when the Worker restarts, and a copied, renamed or deleted plugin as well; the response says `restartRequired`. A plugin that runs on several Workers is edited on one Worker at a time: deploy to all of them from git.
 
 ---
 

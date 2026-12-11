@@ -36,17 +36,32 @@ The AppServer ships a set of platform services in [api/services/](../api/service
 | `webhooks` | Inbound webhook execution | `runWebhook` (GET/POST) |
 | `test` | Test/demo endpoints | varies |
 
-Admin services under [api/services/admin/](../api/services/admin/) (callable only with admin role):
+Admin services under [api/services/admin/](../api/services/admin/). They serve two kinds of admin, depending on who is logged in:
 
-| Service | Purpose |
-|---|---|
-| `admin` | Admin gate; verifies admin role |
-| `admin.apps` | Front-end application entries in `applications.json` (`list`, `info`, `create`, `update`, `delete`) |
-| `admin.controls` | UI control catalogue, runtime settings |
-| `admin.nodes` | Cluster node inspection |
-| `admin.files` | Admin file management |
-| `admin.media` | Media asset management |
-| `admin.plugins` | Plugin status |
+- **Platform admin** — operates the whole cluster. Decided by `_isPlatformAdmin` ([api/commons.js](../api/commons.js)): privilege `root` / `devroot`, or a role listed in `CONFIG.platform_admin.roles`.
+- **Tenant admin** — role `admin` or privilege `admin`. Limited to their own app.
+
+A platform admin can do everything a tenant admin can. Every action starts with `admin.verifyAdmin({ level })`, which throws `403` (`FORBIDDEN_ADMIN_ONLY` / `FORBIDDEN_PLATFORM_ADMIN_ONLY`) when the caller is below that level.
+
+| Service | Tenant admin | Platform admin | What it does |
+|---|---|---|---|
+| `admin` | `info`, `buildPolicy` | + `overview` | Who am I and which sections can I use; cluster summary; build the RBAC policy rows of the app from the policies the workers declared |
+| `admin.nodes` | — | all | List and inspect gateways and workers, services of the cluster, restart one node or all (rolling), list all events of the cluster, and read and control the long jobs and scheduled tasks of the workers |
+| `admin.plugins` | `list` (names only) | all | Plugins of all workers, their files (with versions kept by the worker), tables, copy / move / delete / restore |
+| `admin.dev` | — | all | Validate plugins, find risky queries, read PM2 logs of a worker |
+| `admin.apps` | own app (`list`, `info`) | all, + `create`, `register`, `unregister`, `delete`, `restore` | App folders under `misc/apps/` and their entries in `applications.json` |
+| `admin.files` | files of own app | + themes, webhelpers, automators | Files under `misc/`, with versions (see below) |
+| `admin.media` | `list`, `preview` | + `upload`, `delete` | Files under `public/media/` |
+
+**Work on the workers.** Actions of `admin.nodes`, `admin.plugins` and `admin.dev` call the `worker.*` services of a worker, named in `nodeId`; actions which read can leave `nodeId` out to ask all online workers (an answer per worker, so one dead worker does not hide the rest). Only a gateway may call `worker.*`.
+
+**Files of the gateway.** `admin.files`, `admin.apps` and `admin.media` work on files of the gateway they run on. Each gateway server has its own `misc/` and `public/` folders, so they accept `nodeId` (a gateway) to work on another one. There is no copy between gateways: keep them in step with git or shared storage.
+
+**Versions.** Before `admin.files` changes or deletes a file, the old content goes to `temp/files/<area>/<app>/<file>/<time>`. The newest 20 are kept, `versions` lists them and `revertFile` restores one (a revert is itself kept, so it can be undone). A file deleted through `admin.apps` or `admin.media` is moved to `temp/apps/` or `temp/media/`.
+
+**Caches.** After every change the event `admin.files.changed` is sent to all gateways. [application.service.js](../api/services/application.service.js) drops the cached theme and pages, and the navigator its menus, of what changed. Browsers may still hold copies they were sent earlier.
+
+**Switching writes on.** All writing needs `ENABLE_FILE_EDIT=true` in the `.env` of the gateway (and of a worker, for plugin files). It is off by default. Files of webhelpers and automators are read when the server starts, so the response says `restartRequired: true`. File paths are checked by `SAFEPATH.resolve`: nothing outside the folder, no hidden files, no `node_modules`, no symbolic links.
 
 Developer services under [api/services/developers/](../api/services/developers/):
 
@@ -205,7 +220,7 @@ curl http://localhost:9999/api/me/info -H "Authorization: Bearer <access_token>"
 
 The `authorize` method ([api/server.js:1178-1209](../api/server.js#L1178-L1209)) does three checks:
 
-1. **Admin namespace gate** — actions named `admin.*` require role `admin` *or* privilege `root` / `devroot` / `admin`.
+1. **Admin namespace gate** — actions named `admin.*` require role `admin`, privilege `root` / `devroot` / `admin`, or a platform admin (`_isPlatformAdmin`). Each action then asks `admin.verifyAdmin` for the level it needs, see §6.1.
 2. **Scope match** — every required scope on the action (`meta.scopes`) must match the user's scopes after tenant expansion.
 3. **Tenant-aware matching** — the scope `billing:read` declared on an action matches user scopes `<tenantId>:billing:read`, `*:billing:read`, `<tenantId>:billing:read:*`, `*:billing:read:*`, or the bare `billing:read`.
 

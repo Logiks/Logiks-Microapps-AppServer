@@ -155,14 +155,16 @@ module.exports = {
         }
     },
     events: {
-        async "messaging.dispatch"(payload, nodeId) {
+        async "messaging.dispatch"(ctx) {
+            const payload = ctx.params;
             if(!payload.channel) payload.channel = "email";
             return await MESSAGING.sendMessageByEvent(payload.channel, payload);
         },
-        async "messaging.vendor_added"(payload, nodeId) {
+        async "messaging.vendor_added"(ctx) {
+            const payload = ctx.params;
             MESSAGING.loadDrivers();
         },
-        async "queue.created"(ctx, nodeId) {
+        async "queue.created"(ctx) {
             QUEUE.registerQueue(ctx.params)
         }
     }

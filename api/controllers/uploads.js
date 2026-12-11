@@ -484,7 +484,7 @@ function sanitizeFileName(filename) {
 	const rawExt = dot > 0 ? base.slice(dot + 1) : "";
 
 	let stem = rawStem
-		.replace(/[^a-zA-Z0-9._-]/g, "_") // Allow letters, numbers, ., _, -
+		.replace(/[^a-zA-Z0-9_-]/g, "_") // Allow letters, numbers, _, - (no dots: blocks shell.php.jpg and names like "..")
 		.replace(/_+/g, "_")             // Collapse consecutive underscores
 		.replace(/^[_-]+/, "")           // Remove leading underscores and hyphens
 		.slice(0, 100)

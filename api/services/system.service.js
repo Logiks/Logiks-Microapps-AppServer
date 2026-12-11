@@ -65,10 +65,9 @@ module.exports = {
 
 				if(!sameToken(w.token, process.env.CLUSTER_TOKEN)) {
 					console.log("CLUSTER_TOKEN_ERROR", "Worker registeration failed due to cluster token mismatch");
-					LOGGER.get("server").info("Worker registeration failed due to cluster token mismatch", w);
-					
-					SERVER.getBroker().removeNode(w.nodeID);
-					
+					// The token itself is not logged, and the worker is not added to the registry
+					LOGGER.get("server").warn("Worker registeration failed due to cluster token mismatch", { nodeID: w.nodeID, host: w.host });
+
 					return {
 						success: false,
 						message: "Cluster Token Mismatch"
@@ -343,13 +342,9 @@ module.exports = {
 		selfRestart() {
 			this.logger.warn(`SELF RESTART triggered on ${this.broker.nodeID}`);
 
-			setTimeout(() => {
-				// SAFEST METHOD — Let PM2 restart it
-				process.exit(0);
-
-				// Or replace with a specific PM2 restart:
-				// exec(`pm2 restart moleculer-gateway`);
-			}, 500);
+			// Same path as a normal stop (see shutdown in server.js): finish running requests, stop the broker, exit.
+			// PM2, Docker or Kubernetes then starts the process again.
+			setTimeout(() => process.kill(process.pid, "SIGTERM"), 500);
 
 			return {
 				node: this.broker.nodeID,
@@ -373,7 +368,8 @@ module.exports = {
 	},
 
 	events: {
-		"system.request_completed"(data) {
+		"system.request_completed"(ctx) {
+			const data = ctx.params;
 			let key = `${data.method} ${normalizeRoutePath(data.path)}`;
 			// console.log("API REQUEST STATS", key, data);
 

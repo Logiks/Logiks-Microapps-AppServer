@@ -25,6 +25,8 @@ RATE_LIMIT_WINDOW_MS=60000
 RATE_LIMIT_MAX=300
 SESSION_SECRET=REPLACE_ME_random_hex
 MIGRATION_MODE=EXPORT
+# When true, platform and tenant admins can add, change and delete files under misc/ (admin.files). Keep false unless needed.
+ENABLE_FILE_EDIT=false
 BULKHEAD_CONCURRENCY=50
 BULKHEAD_MAX_QUEUE=500
 REQUEST_TIMEOUT_MS=15000

@@ -7,7 +7,7 @@
 ## 12.1 Cluster & Workers
 
 **A Worker starts but never appears in the cluster.**
-The usual cause is a mismatch with the Gateway. A Worker only joins when its `TRANSPORTER` URL and `NAMESPACE` match the AppServer's, and registration only succeeds when `CLUSTER_TOKEN` matches. On a token mismatch the AppServer logs `CLUSTER_TOKEN_ERROR` and removes the node (`system.registerWorker` in [api/services/system.service.js](../api/services/system.service.js)). Check those three values on both sides first.
+The usual cause is a mismatch with the Gateway. A Worker only joins when its `TRANSPORTER` URL and `NAMESPACE` match the AppServer's, and registration only succeeds when `CLUSTER_TOKEN` matches. On a token mismatch the AppServer logs `CLUSTER_TOKEN_ERROR` and does not add the node to its registry (`system.registerWorker` in [api/services/system.service.js](../api/services/system.service.js)). The node still shares the transporter, so keep the transporter private. Check those three values on both sides first.
 
 **A Worker was up, then vanished from the registry.**
 Heartbeats stopped. A node that misses heartbeats is dropped after `heartbeatTimeout` (30s). Look for a crash, an event-loop block, or a transporter disconnect on that Worker.
@@ -17,6 +17,15 @@ No node currently exposes that service. Either the Worker hosting it isn't conne
 
 **A global like `_DB` or `RBAC` is `undefined` inside plugin code.**
 On a Worker, AppServer helpers/controllers are reachable as proxies once the Worker has connected; before that they aren't available. Make sure you're calling them after the Worker has joined. For a global that only lives on the AppServer node, reach it with `_helper(...)` / `_controller(...)`. A controller is only callable cross-node if its `initialize()` returns `true` ([§3.4](03-framework-fundamentals.md#34-controllers--helpers-reference)).
+
+**`admin.nodes.restart` says `RESTART_NOT_AVAILABLE`, or the node does not come back.**
+Every node needs PM2, Docker (a restart policy) or Kubernetes to start it again after it exits, and a Worker refuses to restart without one. For a rolling restart, `admin.nodes.restartStatus` shows which node did not come back within 90s.
+
+**Admin file actions answer `FILE_EDIT_DISABLED`.**
+Writing is off until `ENABLE_FILE_EDIT=true` is set in the `.env` of that gateway or Worker, and the process is restarted.
+
+**I saved a file but the page still shows the old one.**
+The gateway you asked changed its own copy, and told all gateways to forget what they cached. Other gateway *servers* have their own `misc/` folder, so repeat the change there with `nodeId`, or deploy through git. The browser may also still hold the old file.
 
 ---
 

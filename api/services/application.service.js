@@ -454,9 +454,34 @@ module.exports = {
 			}
 		}
     },
+    events: {
+        // Sent by admin.files after a file of misc/apps or misc/themes is saved, deleted or reverted.
+        // It reaches every gateway, and each one forgets only its own copy.
+        "admin.files.changed"(ctx) {
+            const payload = ctx.params;
+            forgetCachedFiles(payload);
+        }
+    },
     methods: {
 
     }
+}
+
+// area "themes": the theme folder in file (eg. "indigo/style.css"), or all themes when it is unknown
+// area "apps": the pages and menus of the app
+function forgetCachedFiles({ area, app, file }) {
+	if(area === "themes") {
+		const theme = String(file || "").split("/")[0];
+		if(theme && theme !== file) delete themeCache[theme];
+		else Object.keys(themeCache).forEach(key => delete themeCache[key]);
+	}
+
+	if(area === "apps" && app) {
+		const appFolder = path.join("misc", "apps", app) + path.sep;
+		Object.keys(pageCache).filter(key => key.includes(appFolder)).forEach(key => delete pageCache[key]);
+
+		NAVIGATOR.clearCache(app);
+	}
 }
 
 async function loadTheme(themeId) {

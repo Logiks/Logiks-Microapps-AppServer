@@ -12,6 +12,11 @@ module.exports = {
         return true; //Public Controller
     },
 
+    //Forgets the menus read from misc/apps/<appID>/menus, so they are read again on the next request
+    clearCache: function(appID) {
+        delete NAVIGATOR_CACHE[appID];
+    },
+
     getNavigation: async function(appID, navID, deviceType, userInfo, filter, ctx) {
         if(!NAVIGATOR_CACHE[appID]) NAVIGATOR_CACHE[appID] = {};
 

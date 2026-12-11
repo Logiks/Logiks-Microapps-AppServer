@@ -18,6 +18,11 @@ run the whole thing, or just the part you're touching.
     under test don't touch DB/cache - most don't, so that's the ceiling
     of this tier; anything else belongs in `tests/http`.
 
+  - The admin services (`api/services/admin/`) are tested on small in-process clusters (`helpers/adminCluster.js`: gateways and a fake worker on the "Fake" transporter, no Redis, files in a temporary folder):
+    - `admin-access.test.js` - who may call what (platform admin, tenant admin, others), what is forwarded to the `worker.*` services, restart and rolling restart.
+    - `admin-files.test.js` - `SAFEPATH`, and the file services (`admin.files`, `admin.apps`, `admin.media`): tenant limits, versions and revert, forwarding to another gateway, the `admin.files.changed` cache event.
+    - `service-events.test.js` - every event handler of every service takes the context (Moleculer 0.15 passes `ctx`, the payload is `ctx.params`).
+
   - The security- and data-integrity-sensitive logic has its own suites, all
     DB-free, using the in-memory fakes in `helpers/fakes.js` (a Redis stand-in,
     a `_CACHE` surface, `LogiksError`):

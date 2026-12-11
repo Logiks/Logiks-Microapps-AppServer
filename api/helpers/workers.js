@@ -219,7 +219,8 @@ function sendRaw(worker, payload) {
                 } catch (e) {}
             }
 
-            setTimeout(() => process.exit(0), 1000);
+            // Not exiting here: the server's own shutdown handler (server.js) stops the broker and then exits.
+            // Exiting after 1 second would cut short the requests it is waiting for.
         };
 
         process.on("SIGINT", shutdown);

@@ -26,7 +26,8 @@ module.exports = {
 
     events: {
         //All Log Event Listeners
-        async "logs.audit"(payload, nodeId) {
+        async "logs.audit"(ctx) {
+            const payload = ctx.params;
             // log_info("LOGS_AUDIT", payload);
             var dated = moment().format("Y-MM-DD HH:mm:ss");
             await _DB.db_insertQ1("logdb", "log_audit", {
@@ -48,7 +49,8 @@ module.exports = {
             _DB.db_query("logdb", "UPDATE log_audit SET before_hash = sha1(before_state), after_hash = sha1(after_state) where before_hash IS NULL OR length(before_hash)<=0;", {});
         },
 
-        async "logs.activity"(payload, nodeId) {
+        async "logs.activity"(ctx) {
+            const payload = ctx.params;
             // log_info("LOGS_ACTIVITY", payload);
             var dated = moment().format("Y-MM-DD HH:mm:ss");
             var ref_src = payload.ref_src || "-";
@@ -84,7 +86,8 @@ module.exports = {
             _DB.db_query("logdb", "UPDATE log_activities SET pre_hash = sha1(pre_data), post_hash = sha1(post_data) where pre_hash IS NULL OR length(pre_hash)<=0;", {});
         },
 
-        async "logs.trace"(payload, nodeId) {
+        async "logs.trace"(ctx) {
+            const payload = ctx.params;
             log_debug("LOGS_TRACE_TEMP", payload);
             var dated = moment().format("Y-MM-DD HH:mm:ss");
             _DB.db_insertQ1("logdb", "log_temp", {
@@ -104,7 +107,8 @@ module.exports = {
             });
         },
 
-        async "logs.error"(payload, nodeId) {
+        async "logs.error"(ctx) {
+            const payload = ctx.params;
             log_error("LOGS_TRACE_TEMP", payload);
             var dated = moment().format("Y-MM-DD HH:mm:ss");
             _DB.db_insertQ1("logdb", "log_errors", {
@@ -126,7 +130,8 @@ module.exports = {
             });
         },
 
-        async "logs.notify"(payload, nodeId) {
+        async "logs.notify"(ctx) {
+            const payload = ctx.params;
             var vStatus = VALIDATIONS.validateRule(payload, {
                 "ref_src": "required",
                 "ref_id": "required",
@@ -164,7 +169,8 @@ module.exports = {
             });
         },
 
-        async "logs.system"(payload, nodeId) {
+        async "logs.system"(ctx) {
+            const payload = ctx.params;
             var dated = moment().format("Y-MM-DD HH:mm:ss");
             _DB.db_insertQ1("logdb", "log_system", {
                 "appid": payload.appid || "-",

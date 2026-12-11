@@ -18,6 +18,10 @@ describe("UPLOADS.getTargetPath", () => {
 		expect(UPLOADS.getTargetPath("a.png", true)).toBe(path.join(root, "a.png.enc"));
 	});
 
+	test("a leading slash (stored paths have one) is relative to the root, not the disk", () => {
+		expect(UPLOADS.getTargetPath("/etc/passwd")).toBe(path.join(root, "etc/passwd"));
+	});
+
 	test("dot segments that stay inside the root are fine", () => {
 		expect(UPLOADS.getTargetPath("a/../b.png")).toBe(path.join(root, "b.png"));
 	});
@@ -26,7 +30,7 @@ describe("UPLOADS.getTargetPath", () => {
 		"../config.json",
 		"../../etc/passwd",
 		"a/../../secret",
-		"/etc/passwd",
+		"/../etc/passwd",
 		"..",
 		"a/../../" + path.basename(root) + "-sibling/x"
 	])("rejects %s", (p) => {

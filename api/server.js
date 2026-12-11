@@ -1608,9 +1608,11 @@ module.exports = {
 
 						// console.log("DUE_AUTHORIZATION", req.url, sess, ctx.meta, actionName, user.privilege, user.roles, user.scopes, requiredScopes);
 						
-						// Admin namespace requires admin role
+						// Admin namespace requires a tenant admin or a platform admin. Which of the two an action needs
+						// is decided inside the action, by admin.verifyAdmin.
 						if (actionName && actionName.startsWith("admin.")) {
-							if (!user || !user.roles || !(user.roles.includes("admin") || ["root", "devroot", "admin"].includes(user.privilege))) {
+							const isTenantAdmin = !!user && ((Array.isArray(user.roles) && user.roles.includes("admin")) || ["root", "devroot", "admin"].includes(user.privilege));
+							if (!isTenantAdmin && !_isPlatformAdmin(user)) {
 								throw new LogiksError(
 									"Forbidden",
 									403,

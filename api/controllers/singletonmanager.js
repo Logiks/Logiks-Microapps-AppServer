@@ -36,7 +36,7 @@ class SingletonManager {
   }
 
   async tryAcquire() {
-    const result = await _CACHE.storeDataEx(this.name, this.nodeId, this.lockTTL, false);
+    const result = await _CACHE.storeDataEx(this.name, this.nodeId, this.lockTTL, true);
     this.enabled = true;
 
     if (result === "OK") {
