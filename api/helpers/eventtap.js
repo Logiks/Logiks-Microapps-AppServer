@@ -7,16 +7,20 @@
 //
 // Switch on with ENABLE_EVENT_LOG=true. EVENT_LOG_EXCLUDE lists events to leave out, with * as a wildcard
 // (default: logs.*, system.request_completed, which are fired for every request and have tables of their own).
-// Events starting with $ are Moleculer's own and are never recorded. Passwords, tokens and the like are
-// replaced by ***, and a payload is cut at EVENT_LOG_PAYLOAD_BYTES (default 8000).
-// Rows are written in the background every 2 seconds, so a busy server is not slowed down.
+// Events starting with $ are Moleculer's own and are never recorded. Passwords, keys and tokens, and personal data
+// (emails, phone and card numbers, addresses, ids) are replaced by *** or a label like [email], and a payload is
+// cut at EVENT_LOG_PAYLOAD_BYTES (default 8000). Events older than EVENT_LOG_DAYS (default 30) are deleted.
+// 
+// Rows are written in the background every 2 seconds, many in one INSERT, so a busy server is not slowed down.
 
 "use strict";
 
 const TABLE = "log_sysevents";
 const FLUSH_MS = 2000;
-const MAX_BUFFER = 2000;
-const SECRET_KEY = /pass|token|secret|authorization|cookie|api[-_]?key|otp|cvv|card/i;
+const MAX_BUFFER = 10000;
+const CHUNK = 200;
+const CLEAN_UP_MS = 6 * 3600 * 1000;
+const COLUMNS = ["guid", "event_name", "event_type", "source_node", "source_service", "source_action", "plugin", "appid", "user_id", "trace_id", "payload", "payload_size", "created_by", "created_on"];
 
 let nodeID = "";
 let buffer = [];
@@ -35,14 +39,46 @@ function excluded(name) {
 		new RegExp("^" + pattern.split("*").map(s => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$").test(name));
 }
 
-// A copy of the payload which is safe to keep: secrets hidden, and not too deep or too long
+// Keys whose value is always hidden: passwords, keys, tokens, and personal data
+const HIDDEN_KEY = /pass(word|wd)?$|pwd|token|secret|authorization|cookie|api[-_]?key|private[-_]?key|otp|cvv|card|e-?mail|phone|mobile|msisdn|ssn|aadhaar|passport|dob|birth|address|iban|account[-_]?(no|number)|pan[-_]?(no|number|card)/i;
+
+// Personal data and secrets inside any text value
+const TEXT_PATTERNS = [
+	[/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
+	[/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, "[token]"],
+	[/\bBearer\s+[\w.~+\/-]+=*/gi, "Bearer ***"],
+	[/\b[A-Za-z0-9+\/_-]{40,}={0,2}/g, "[token]"],
+	[/\b\d{3}-\d{2}-\d{4}\b/g, "[id]"],
+	[/\b\d{4} \d{4} \d{4}\b/g, "[id]"],
+	[/\+\d[\d\s().-]{8,}\d|\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, "[phone]"]
+];
+
+// Card numbers: 13 to 19 digits (spaces and dashes allowed) which pass the Luhn check, so ids and timestamps stay
+function hideCards(text) {
+	return text.replace(/\b(?:\d[ -]?){12,18}\d\b/g, found => {
+		const digits = found.replace(/\D/g, "");
+		let sum = 0;
+		for (let i = 0; i < digits.length; i++) {
+			let d = Number(digits[digits.length - 1 - i]);
+			if (i % 2 === 1 && (d *= 2) > 9) d -= 9;
+			sum += d;
+		}
+		return sum % 10 === 0 ? "[card]" : found;
+	});
+}
+
+function redactText(text) {
+	return TEXT_PATTERNS.reduce((t, [pattern, label]) => t.replace(pattern, label), hideCards(text));
+}
+
+// A copy of the payload which is safe to keep: secrets and personal data hidden, and not too deep or too long
 function clean(value, depth = 0) {
-	if (value === null || typeof value !== "object") return typeof value === "string" ? value.slice(0, 500) : value;
+	if (value === null || typeof value !== "object") return typeof value === "string" ? redactText(value.slice(0, 500)) : value;
 	if (depth >= 4) return "...";
 	if (Array.isArray(value)) return value.slice(0, 20).map(v => clean(v, depth + 1));
 
 	return Object.fromEntries(Object.entries(value).slice(0, 50)
-		.map(([key, v]) => [key, SECRET_KEY.test(key) ? "***" : clean(v, depth + 1)]));
+		.map(([key, v]) => [key, HIDDEN_KEY.test(key) ? "***" : clean(v, depth + 1)]));
 }
 
 // The row for one event, or null when it is not recorded. opts.parentCtx is the context of the action
@@ -106,18 +142,36 @@ function record(rows) {
 	}
 }
 
-// Writes what is waiting. A row which cannot be written is dropped, the log must never hold up the server.
+// Writes what is waiting, many rows in one INSERT. A chunk which cannot be written is dropped, the log must never
+// hold up the server.
 async function flush() {
 	const rows = buffer;
 	buffer = [];
 
-	for (const row of rows) {
+	for (let i = 0; i < rows.length; i += CHUNK) {
+		const chunk = rows.slice(i, i + CHUNK);
+		const sql = `INSERT INTO ${TABLE} (${COLUMNS.join(", ")}) VALUES ` + chunk.map(() => `(${COLUMNS.map(() => "?").join(", ")})`).join(", ");
+
 		try {
-			await _DB.db_insertQ1("logdb", TABLE, row);
+			const result = await _DB.db_query("logdb", sql, chunk.flatMap(row => COLUMNS.map(c => row[c] ?? null)));
+			if (!result || result.status === "error") throw new Error(result?.err_message || "database not connected");
 		} catch (err) {
 			if (!complained) console.error("EVENT_LOG write failed", err.message);
 			complained = true;
 		}
+	}
+}
+
+// Deletes the events older than EVENT_LOG_DAYS (default 30, 0 keeps them for ever)
+async function cleanUp() {
+	const days = Number(process.env.EVENT_LOG_DAYS ?? 30);
+	if (!enabled() || !(days > 0)) return;
+
+	const before = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 19).replace("T", " ");
+	try {
+		await _DB.db_query("logdb", `DELETE FROM ${TABLE} WHERE created_on < ?`, [before]);
+	} catch (err) {
+		console.error("EVENT_LOG clean up failed", err.message);
 	}
 }
 
@@ -127,9 +181,14 @@ module.exports = {
 	initialize: function() {
 		const timer = setInterval(() => { if (buffer.length) flush(); }, FLUSH_MS);
 		timer.unref();
+
+		// Old events are deleted now and then. Every gateway does it, deleting twice does no harm.
+		setTimeout(cleanUp, 60 * 1000).unref();
+		setInterval(cleanUp, CLEAN_UP_MS).unref();
 	},
 
 	flush,
+	cleanUp,
 	record,
 	describe,
 	excluded,

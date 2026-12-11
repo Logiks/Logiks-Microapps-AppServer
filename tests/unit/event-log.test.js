@@ -11,13 +11,20 @@ describe("event log", () => {
 		cluster = await startCluster({ services: ["events"] });
 		tap = require("../../api/helpers/eventtap");
 		rows = [];
-		global._DB.db_insertQ1 = async (db, table, row) => { rows.push({ db, table, row }); return { status: "success" }; };
 	});
 	afterAll(async () => cluster.stop());
 	beforeEach(() => {
 		process.env.ENABLE_EVENT_LOG = "true";
 		delete process.env.EVENT_LOG_EXCLUDE;
 		rows.length = 0;
+		// a row of log_sysevents as an object, from the INSERT the helper sent
+		global._DB.db_query = async (db, sql, values) => {
+			const columns = sql.match(/\(([^)]+)\) VALUES/)[1].split(", ");
+			for (let i = 0; i < values.length; i += columns.length) {
+				rows.push({ db, sql, row: Object.fromEntries(columns.map((c, j) => [c, values[i + j]])) });
+			}
+			return { status: "success" };
+		};
 	});
 	afterEach(async () => { await tap.flush(); delete process.env.ENABLE_EVENT_LOG; });
 
@@ -41,10 +48,29 @@ describe("event log", () => {
 			expect(JSON.parse(row.payload)).toEqual({ user: "a", password: "***", nested: { apiKey: "***", ok: 1 } });
 
 			process.env.EVENT_LOG_PAYLOAD_BYTES = "50";
-			const long = tap.describe("n", "big", { text: "x".repeat(400) }, null, "emit");
+			const long = tap.describe("n", "big", { text: "word ".repeat(80), more: "word ".repeat(80) }, null, "emit");
 			delete process.env.EVENT_LOG_PAYLOAD_BYTES;
 			expect(long.payload.endsWith("...(cut)")).toBe(true);
 			expect(long.payload_size).toBeGreaterThan(400);
+		});
+
+		test("personal data and secrets in ordinary values are hidden, ids and numbers are not", () => {
+			const row = tap.describe("n", "contact.saved", {
+				note: "mail sam@example.com or call +91 98765 43210 about card 4111 1111 1111 1111",
+				auth: "Bearer abc.def-123",
+				jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig_nature",
+				key: "a".repeat(48),
+				email: "sam@example.com", mobile: "9876543210", address: "1 Main St",
+				orderId: 1700000000123, guid: "3f2b8c1e-9d4a-4e7b-8c1d-2a5f6b7c8d9e", total: 42.5, status: "paid"
+			}, null, "emit");
+			const body = JSON.parse(row.payload);
+
+			expect(body.note).toBe("mail [email] or call [phone] about card [card]");
+			expect(body.auth).toBe("Bearer ***");
+			expect(body.jwt).toBe("[token]");
+			expect(body.key).toBe("[token]");
+			expect([body.email, body.mobile, body.address]).toEqual(["***", "***", "***"]);
+			expect(body).toMatchObject({ orderId: 1700000000123, guid: "3f2b8c1e-9d4a-4e7b-8c1d-2a5f6b7c8d9e", total: 42.5, status: "paid" });
 		});
 
 		test("nothing is recorded when it is switched off, for internal events, or for excluded ones", () => {
@@ -72,10 +98,11 @@ describe("event log", () => {
 			expect(sent.map(a => a[0])).toEqual(["order.created", "order.paid"]);
 
 			await tap.flush();
-			expect(rows.map(r => [r.db, r.table, r.row.event_name, r.row.event_type])).toEqual([
-				["logdb", "log_sysevents", "order.created", "emit"],
-				["logdb", "log_sysevents", "order.paid", "broadcast"]
+			expect(rows.map(r => [r.db, r.row.event_name, r.row.event_type])).toEqual([
+				["logdb", "order.created", "emit"],
+				["logdb", "order.paid", "broadcast"]
 			]);
+			expect(rows[0].sql).toContain("INSERT INTO log_sysevents");
 		});
 
 		test("rows from a worker are kept with their own fields only, cut to the column size", async () => {
@@ -88,15 +115,41 @@ describe("event log", () => {
 			expect(rows[0].row.source_node).toBe("worker-1");
 		});
 
+		test("many rows go in one INSERT, 200 at a time", async () => {
+			const statements = new Set();
+			tap.record(Array.from({ length: 450 }, (_, i) => ({ event_name: `e${i}` })));
+			await tap.flush();
+
+			rows.forEach(r => statements.add(r.sql));
+			expect(rows).toHaveLength(450);
+			expect(statements.size).toBe(2);   // 200 rows and 200 rows have the same text, the last 50 another
+		});
+
+		test("old events are deleted after EVENT_LOG_DAYS, never when it is 0 or the log is off", async () => {
+			const sent = [];
+			global._DB.db_query = async (db, sql, values) => { sent.push({ sql, values }); return { status: "success" }; };
+
+			process.env.EVENT_LOG_DAYS = "7";
+			await tap.cleanUp();
+			expect(sent[0].sql).toBe("DELETE FROM log_sysevents WHERE created_on < ?");
+			expect(new Date(sent[0].values[0]).getTime()).toBeLessThan(Date.now() - 6.9 * 86400 * 1000);
+
+			process.env.EVENT_LOG_DAYS = "0";
+			await tap.cleanUp();
+			process.env.EVENT_LOG_DAYS = "7";
+			process.env.ENABLE_EVENT_LOG = "false";
+			await tap.cleanUp();
+			delete process.env.EVENT_LOG_DAYS;
+			expect(sent).toHaveLength(1);
+		});
+
 		test("a database error does not stop the others or throw", async () => {
-			const insert = global._DB.db_insertQ1;
-			global._DB.db_insertQ1 = async () => { throw new Error("down"); };
+			global._DB.db_query = async () => { throw new Error("down"); };
 			const log = jest.spyOn(console, "error").mockImplementation(() => {});
 			tap.record([{ event_name: "a" }, { event_name: "b" }]);
 
 			await expect(tap.flush()).resolves.toBeUndefined();
 			log.mockRestore();
-			global._DB.db_insertQ1 = insert;
 		});
 	});
 

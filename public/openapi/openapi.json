@@ -5185,6 +5185,24 @@
             "BearerAuth": []
           }
         ]
+      },
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [],
+        "summary": "admin.files.syncStatus",
+        "operationId": "admin.files.syncStatus",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/api/admin/files/upload": {

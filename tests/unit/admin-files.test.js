@@ -119,22 +119,41 @@ describe("admin.files, admin.apps and admin.media", () => {
 			expect(heard.every(h => h.area === "apps" && h.app === "demo" && h.file === "pages/c.json")).toBe(true);
 		});
 
-		test("syncFiles compares the files of two gateways and copies the ones which differ", async () => {
-			// both test gateways share one folder, so every file is already the same
-			const result = await call("admin.files.syncFiles", { area: "automators", from: "gateway-test-1", to: "gateway-test-2" });
-			expect(result.skipped).toContain("job.js");
-			expect(result.copied).toEqual([]);
+		// syncFiles runs in the background: start it, then wait until the status says it is over
+		const sync = async (params, who = "platform") => {
+			const started = await call("admin.files.syncFiles", params, who);
+			expect(started.state).toBe("running");
+			for (let i = 0; i < 100; i++) {
+				const status = await call("admin.files.syncStatus", {});
+				if (status.state !== "running") return status;
+				await new Promise(resolve => setTimeout(resolve, 50));
+			}
+			throw new Error("sync did not finish");
+		};
 
-			const one = await call("admin.files.syncFiles", { area: "automators", file: "job.js", from: "gateway-test-2", to: "gateway-test-1" });
-			expect(one.skipped).toEqual(["job.js"]);
+		test("syncFiles runs in the background and compares the files of two gateways", async () => {
+			// both test gateways share one folder, so every file is already the same
+			const result = await sync({ area: "automators", from: "gateway-test-1", to: "gateway-test-2" });
+			expect(result).toMatchObject({ state: "done", copied: [], deleted: [] });
+			expect(result.skipped).toContain("job.js");
+			expect(result.done).toBe(result.total);
+
+			expect((await sync({ area: "automators", file: "job.js", from: "gateway-test-2", to: "gateway-test-1" })).skipped).toEqual(["job.js"]);
 
 			// with deleteMissing, files which only the other gateway has would be deleted: here there are none
-			const same = await call("admin.files.syncFiles", { area: "automators", from: "gateway-test-1", to: "gateway-test-2", deleteMissing: true });
-			expect(same.deleted).toEqual([]);
+			expect((await sync({ area: "automators", from: "gateway-test-1", to: "gateway-test-2", deleteMissing: true })).deleted).toEqual([]);
 
-			expect((await call("admin.files.syncFiles", { area: "automators", file: "missing.js", from: "gateway-test-1", to: "gateway-test-2" })).failed).toHaveLength(1);
+			expect((await sync({ area: "automators", file: "missing.js", from: "gateway-test-1", to: "gateway-test-2" })).failed).toHaveLength(1);
+		});
+
+		test("only one sync at a time, and only for platform admins", async () => {
+			await _CACHE.storeDataEx("admin:files:sync:lock", { by: "x" }, 60);
+			expect(await errorOf(call("admin.files.syncFiles", { area: "automators", from: "gateway-test-1", to: "gateway-test-2" }))).toBe("SYNC_IN_PROGRESS");
+			await _CACHE.deleteKey("admin:files:sync:lock");
+
 			expect(await errorOf(call("admin.files.syncFiles", { area: "automators", from: "gateway-test-1", to: "gateway-test-1" }))).toBe("SAME_GATEWAY");
 			expect(await errorOf(call("admin.files.syncFiles", { area: "apps", app: "demo", from: "gateway-test-1", to: "gateway-test-2" }, "tenant"))).toBe("FORBIDDEN_PLATFORM_ADMIN_ONLY");
+			expect(await errorOf(call("admin.files.syncStatus", {}, "tenant"))).toBe("FORBIDDEN_PLATFORM_ADMIN_ONLY");
 		});
 
 		test("the work can be done on another gateway, and an unknown gateway is refused", async () => {

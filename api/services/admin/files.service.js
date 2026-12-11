@@ -19,7 +19,7 @@
 // Cache: after every change the event admin.files.changed goes to all gateways, and application.service
 // forgets the cached theme, pages and menus of what changed. Browsers may still keep what they were sent.
 //
-// syncFiles copies files from one gateway to another.
+// syncFiles copies files from one gateway to another, in the background (syncStatus shows the progress).
 
 "use strict";
 
@@ -28,7 +28,10 @@ const path = require("path");
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_VERSIONS = 20;
-const MAX_SYNC_FILES = 500;
+const MAX_SYNC_FILES = 2000;
+const SYNC_LOCK = "admin:files:sync:lock";
+const SYNC_STATUS = "admin:files:sync:status";
+const SYNC_LOCK_SECONDS = 1800;
 
 const AREAS = ["apps", "themes", "webhelpers", "automators"];
 const TENANT_AREAS = ["apps"];
@@ -85,8 +88,10 @@ module.exports = {
 
 		// Copies files from one gateway to another, so the gateways can be kept alike without git or shared storage.
 		// One file when file is given, otherwise everything of the area (or app). Files which are already the same
-		// are skipped. With deleteMissing (whole area or app only) the files which only the target has are deleted there,
-		// their old content stays in the versions.
+		// are skipped. With deleteMissing (whole area or app only) the files which only the target has are deleted
+		// there, their old content stays in the versions.
+		// It runs in the background, one sync at a time in the cluster: the answer is the status at the start,
+		// and syncStatus shows the progress.
 		syncFiles: {
 			rest: {
 				method: "POST",
@@ -111,40 +116,33 @@ module.exports = {
 					throw new LogiksError(`Too many files to sync at once (${MAX_SYNC_FILES} at most), sync a part`, 413, "TOO_MANY_FILES");
 				}
 
-				const result = { copied: [], skipped: [], deleted: [], failed: [] };
-				for (const name of files) {
-					try {
-						const source = await ctx.call("admin.files.getFile", { area, app, file: name, encoding: "base64", nodeId: from });
-						const same = await ctx.call("admin.files.getFile", { area, app, file: name, encoding: "base64", nodeId: to })
-							.then(other => other.content === source.content, () => false);
+				const locked = await _CACHE.storeDataEx(SYNC_LOCK, { by: ctx.meta.user.username }, SYNC_LOCK_SECONDS, true);
+				if (!locked) throw new LogiksError("A sync is running, wait for it to finish", 409, "SYNC_IN_PROGRESS");
 
-						if (same) {
-							result.skipped.push(name);
-						} else {
-							await ctx.call("admin.files.putFile", { area, app, file: name, content: source.content, encoding: "base64", nodeId: to });
-							result.copied.push(name);
-						}
-					} catch (err) {
-						result.failed.push({ file: name, error: err.message });
-					}
-				}
+				const status = {
+					state: "running", area, app: app || null, from, to,
+					total: files.length, done: 0, copied: [], skipped: [], deleted: [], failed: [],
+					startedAt: new Date().toISOString(), finishedAt: null
+				};
+				await _CACHE.storeDataEx(SYNC_STATUS, status, 24 * 3600);
+				_WORKERS.audit(ctx, "ADMIN_FILES_SYNC_STARTED", "files", `${area}/${app || ""}: ${from} -> ${to}`, { file, deleteMissing: ctx.params.deleteMissing });
 
-				// Files which only the other gateway has. The old content stays in its versions.
-				if (ctx.params.deleteMissing && !file) {
-					const there = flatten((await ctx.call("admin.files.tree", { area, app, nodeId: to })).files);
+				// No await: the request answers now, the work goes on in the background
+				runSync(ctx, files, status);
 
-					for (const name of there.filter(n => !files.includes(n))) {
-						try {
-							await ctx.call("admin.files.deleteFile", { area, app, file: name, nodeId: to });
-							result.deleted.push(name);
-						} catch (err) {
-							result.failed.push({ file: name, error: err.message });
-						}
-					}
-				}
+				return status;
+			}
+		},
 
-				_WORKERS.audit(ctx, "ADMIN_FILES_SYNCED", "files", `${area}/${app || ""}: ${from} -> ${to}`, { file, ...result });
-				return result;
+		syncStatus: {
+			rest: {
+				method: "GET",
+				path: "/sync"
+			},
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				return await _CACHE.fetchDataSync(SYNC_STATUS, { state: "none" });
 			}
 		},
 
@@ -321,6 +319,59 @@ function assertEditable() {
 // ---------------------------------------------------------------------------
 // Files and versions
 // ---------------------------------------------------------------------------
+
+// The work of syncFiles. Calls go through the broker with the caller's meta, as the request has finished by now.
+async function runSync(ctx, files, status) {
+	const { area, app, file, from, to, deleteMissing } = ctx.params;
+	const call = (action, params) => ctx.broker.call(action, params, { meta: ctx.meta });
+
+	try {
+		for (const name of files) {
+			try {
+				const source = await call("admin.files.getFile", { area, app, file: name, encoding: "base64", nodeId: from });
+				const same = await call("admin.files.getFile", { area, app, file: name, encoding: "base64", nodeId: to })
+					.then(other => other.content === source.content, () => false);
+
+				if (same) {
+					status.skipped.push(name);
+				} else {
+					await call("admin.files.putFile", { area, app, file: name, content: source.content, encoding: "base64", nodeId: to });
+					status.copied.push(name);
+				}
+			} catch (err) {
+				status.failed.push({ file: name, error: err.message });
+			}
+
+			status.done++;
+			if (status.done % 10 === 0) await _CACHE.storeDataEx(SYNC_STATUS, status, 24 * 3600);
+		}
+
+		// Files which only the other gateway has. The old content stays in its versions.
+		if (deleteMissing && !file) {
+			const there = flatten((await call("admin.files.tree", { area, app, nodeId: to })).files);
+
+			for (const name of there.filter(n => !files.includes(n))) {
+				try {
+					await call("admin.files.deleteFile", { area, app, file: name, nodeId: to });
+					status.deleted.push(name);
+				} catch (err) {
+					status.failed.push({ file: name, error: err.message });
+				}
+			}
+		}
+		status.state = "done";
+	} catch (err) {
+		status.state = "failed";
+		status.error = err.message;
+	}
+
+	status.finishedAt = new Date().toISOString();
+	await _CACHE.storeDataEx(SYNC_STATUS, status, 24 * 3600);
+	await _CACHE.deleteKey(SYNC_LOCK);
+	_WORKERS.audit(ctx, "ADMIN_FILES_SYNCED", "files", `${area}/${app || ""}: ${from} -> ${to}`, {
+		state: status.state, copied: status.copied.length, deleted: status.deleted.length, failed: status.failed.length
+	});
+}
 
 // Paths of all files in a tree
 function flatten(nodes) {
