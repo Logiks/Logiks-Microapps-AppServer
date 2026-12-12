@@ -1,5 +1,7 @@
 "use strict";
 
+const WORKERCONFIG = require("../lib/workerconfigstore");
+
 const ROUTE_MAP = {};
 const MAX_ROUTE_KEYS = 500;
 
@@ -65,6 +67,16 @@ function isPlatformAdminCall(ctx) {
 	return !!ctx.meta.user && _isPlatformAdmin(ctx.meta.user);
 }
 
+// What a worker reports about its settings in a heartbeat, cut down to what is shown
+function pickConfigState(c) {
+	return {
+		rev: String(c.rev || "").substring(0, 20),
+		appliedAt: Number(c.appliedAt) || 0,
+		restartRequired: Array.isArray(c.restartRequired) ? c.restartRequired.map(k => String(k).substring(0, 60)).slice(0, 50) : [],
+		rejected: c.rejected && typeof c.rejected === "object" ? Object.fromEntries(Object.entries(c.rejected).slice(0, 50).map(([k, v]) => [String(k).substring(0, 60), String(v).substring(0, 200)])) : {}
+	};
+}
+
 function sameToken(a, b) {
 	const x = Buffer.from(String(a || "")), y = Buffer.from(String(b || ""));
 	return x.length > 0 && x.length === y.length && require("crypto").timingSafeEqual(x, y);
@@ -107,6 +119,7 @@ module.exports = {
 				menus: "object",
 				plugins: "array",
 				policies: "object",
+				nodeKey: { type: "string", optional: true, max: 100 },
 			},
 			async handler(ctx) {
 				const w = ctx.params;
@@ -172,9 +185,31 @@ module.exports = {
 				const w = ctx.params;
 				const existing = await getWorker(w.nodeID);
 				if (existing && await isRegisteredWorkerCall(ctx, w.nodeID)) {
-					await saveWorker({ ...existing, lastSeen: w.ts });
+					// config is what the worker says it runs with, shown in admin.workerconfig
+					await saveWorker({ ...existing, lastSeen: w.ts, ...(w.config && typeof w.config === "object" ? { config: pickConfigState(w.config) } : {}) });
+
+					// The worker pulls its settings (system.workerConfig) when this is not what it runs with
+					return { ok: true, configRev: (await WORKERCONFIG.effectiveFor(existing.nodeKey || "default")).rev };
 				}
 				return { ok: true };
+			}
+		},
+
+		/**
+		 * The settings the AppServer sets for this worker (lgks_workers): the global ones, then those of its node over them.
+		 * Called by a registered worker at startup and when its heartbeat says they changed.
+		 */
+		workerConfig: {
+			params: {
+				nodeID: "string"
+			},
+			async handler(ctx) {
+				const { nodeID } = ctx.params;
+				if (!(await isRegisteredWorkerCall(ctx, nodeID))) throw new LogiksError("Not allowed to read the settings of this node", 403, "FORBIDDEN");
+
+				const worker = await getWorker(nodeID);
+				const found = await WORKERCONFIG.effectiveFor(worker.nodeKey || "default");
+				return { nodeKey: worker.nodeKey || "default", rev: found.rev, values: found.values };
 			}
 		},
 

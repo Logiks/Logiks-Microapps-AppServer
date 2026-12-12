@@ -4862,3 +4862,73 @@ paths:
           description: Success
       security:
       - BearerAuth: []
+  /api/admin/workerconfig:
+    get:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.workerconfig.get
+      operationId: admin.workerconfig.get
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/workerconfig/effective:
+    get:
+      tags:
+      - admin
+      parameters:
+      - name: nodeKey
+        in: query
+        required: false
+        schema:
+          type: string
+      summary: admin.workerconfig.effective
+      operationId: admin.workerconfig.effective
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/workerconfig/set:
+    post:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.workerconfig.set
+      operationId: admin.workerconfig.set
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope:
+                  type: string
+                  enum:
+                  - global
+                  - node
+                nodeKey:
+                  type: string
+                values:
+                  type: object
+                  description: 'KEY: value, or null to remove the setting'
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
+  /api/admin/workerconfig/schema:
+    get:
+      tags:
+      - admin
+      parameters: []
+      summary: admin.workerconfig.schema
+      operationId: admin.workerconfig.schema
+      responses:
+        '200':
+          description: Success
+      security:
+      - BearerAuth: []
