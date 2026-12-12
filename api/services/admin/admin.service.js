@@ -115,62 +115,126 @@ module.exports = {
 			async handler(ctx) {
 				await ctx.call("admin.verifyAdmin", { level: "platform" });
 
-				const nodes = (await ctx.call("$node.list")).filter(n => n.available);
+				const stats = await ctx.call("admin.monitor.collect");
+				return { status: "ok", timestamp: moment().format("YYYY-MM-DD HH:mm:ss"), ...stats };
+			}
+		},
 
-				const perNode = await Promise.all(nodes.map(async node => {
-					const type = node.id.startsWith("gateway-") ? "gateway" : (node.id.startsWith("worker-") ? "worker" : "other");
+		// The stats of the last hours, one sample a minute (kept for 24 hours). For trend charts.
+		statsHistory: {
+			rest: {
+				method: "GET",
+				path: "/stats/history"
+			},
+			params: { limit: { type: "number", optional: true, convert: true, integer: true, min: 1, max: 1440 } },
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				return await ctx.call("admin.monitor.history", { limit: ctx.params.limit });
+			}
+		},
+
+		// Requests by route (method and path shape, ids replaced by :id) since the gateways started:
+		// how often, how slow, how many failed. The gateways are added up.
+		routes: {
+			rest: {
+				method: "GET",
+				path: "/routes"
+			},
+			params: {
+				sort: { type: "enum", values: ["count", "avgMs", "maxMs", "errors"], optional: true },
+				limit: { type: "number", optional: true, convert: true, integer: true, min: 1, max: 500 }
+			},
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				const nodes = (await ctx.call("$node.list")).filter(n => n.available && n.id.startsWith("gateway-"));
+				const merged = {};
+
+				await Promise.all(nodes.map(async node => {
 					try {
-						const h = await ctx.call("$node.health", {}, { nodeID: node.id, timeout: 5000 });
-						const total = h.mem?.total || 0;
-						const free = h.mem?.free || 0;
-						const mem = h.process?.memory || {};
-
-						return {
-							nodeId: node.id,
-							type,
-							hostname: node.hostname,
-							cpu: {
-								cores: h.cpu?.cores,
-								load1: h.cpu?.load1,
-								load5: h.cpu?.load5,
-								load15: h.cpu?.load15,
-								utilization: h.cpu?.utilization
-							},
-							ram: {
-								total,
-								used: total - free,
-								available: free,
-								usedPercent: total ? Number(((total - free) / total * 100).toFixed(1)) : null
-							},
-							heap: {
-								total: mem.heapTotal,
-								used: mem.heapUsed,
-								rss: mem.rss,
-								external: mem.external
-							},
-							uptime: h.process?.uptime
-						};
-					} catch (err) {
-						return { nodeId: node.id, type, error: err.message };
-					}
+						const s = await ctx.call("system.routeStats", {}, { nodeID: node.id, timeout: 5000 });
+						for (const [route, r] of Object.entries(s.routes || {})) {
+							const m = merged[route] || (merged[route] = { route, count: 0, total: 0, maxMs: 0, errors: 0, clientErrors: 0 });
+							m.count += r.count;
+							m.total += r.avgMs * r.count;
+							m.maxMs = Math.max(m.maxMs, r.maxMs);
+							m.errors += r.errors;
+							m.clientErrors += r.clientErrors;
+						}
+					} catch (e) { /* a gateway which does not answer adds nothing */ }
 				}));
 
-				const ok = perNode.filter(n => !n.error);
-				const sum = fn => ok.reduce((a, n) => a + (fn(n) || 0), 0);
+				const sort = ctx.params.sort || "count";
+				const routes = Object.values(merged)
+					.map(({ total, ...r }) => ({ ...r, avgMs: Number((total / r.count).toFixed(2)), errorRate: Number((r.errors / r.count * 100).toFixed(2)) }))
+					.sort((a, b) => b[sort] - a[sort])
+					.slice(0, ctx.params.limit || 100);
 
 				return {
 					status: "ok",
+					gateways: nodes.length,
+					requests: routes.reduce((a, r) => a + r.count, 0),
+					routes
+				};
+			}
+		},
+
+		// Is everything which the server needs working? One check each for Redis, the databases, the cluster
+		// and the workers, with how long it took. Answers 503 when something essential is down, so an uptime
+		// monitor can use it. "degraded" means it works, but something is missing (e.g. no worker online).
+		health: {
+			rest: {
+				method: "GET",
+				path: "/health"
+			},
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				const timed = async fn => {
+					const start = Date.now();
+					try {
+						const detail = await fn();
+						return { ok: true, ms: Date.now() - start, ...(detail || {}) };
+					} catch (err) {
+						return { ok: false, ms: Date.now() - start, error: err.message };
+					}
+				};
+				const sql = async db => {
+					const r = await _DB.db_query(db, "SELECT 1 AS up", []);
+					if (!r || r.status === "error") throw new Error("query failed");
+				};
+
+				const checks = {
+					redis: await timed(async () => {
+						if (_CACHE.cacheStatus() !== "ready") throw new Error("status " + _CACHE.cacheStatus());
+						await _CACHE.getRedisInstance().ping();
+					}),
+					appdb: await timed(() => sql("appdb")),
+					logdb: await timed(() => sql("logdb")),
+					cluster: await timed(async () => {
+						const nodes = (await ctx.call("$node.list")).filter(n => n.available);
+						return { nodes: nodes.length };
+					}),
+					workers: await timed(async () => {
+						const workers = (await ctx.call("$node.list")).filter(n => n.available && n.id.startsWith("worker-"));
+						if (!workers.length) throw new Error("no worker online");
+						return { online: workers.length };
+					})
+				};
+
+				const essential = ["redis", "appdb", "cluster"];
+				const down = essential.some(k => !checks[k].ok);
+				const degraded = !down && Object.values(checks).some(c => !c.ok);
+				const status = down ? "down" : (degraded ? "degraded" : "ok");
+
+				if (down) ctx.meta.$statusCode = 503;
+
+				return {
+					status,
 					timestamp: moment().format("YYYY-MM-DD HH:mm:ss"),
-					cluster: {
-						nodes: nodes.length,
-						gateways: nodes.filter(n => n.id.startsWith("gateway-")).length,
-						workers: nodes.filter(n => n.id.startsWith("worker-")).length,
-						unreachable: perNode.length - ok.length,
-						heapUsed: sum(n => n.heap.used),
-						heapTotal: sum(n => n.heap.total),
-						rss: sum(n => n.heap.rss)
-					},
-					nodes: perNode
+					uptime: Math.round(process.uptime()),
+					checks
 				};
 			}
 		},

@@ -40,3 +40,8 @@ RETRY_COUNT=2
 LB_STRATEGY=CpuUsage
 METRICS_ENABLED=false
 MOLECULER_FILE_LOG_LEVEL=warn
+
+# Update this gateway's own code from its git repository (needs PM2, Docker or Kubernetes to start it again)
+ENABLE_APP_UPDATE=false
+# Check third-party servers on a private network (127.x, 10.x, 192.168.x, ...)
+ALLOW_PRIVATE_PROBES=false

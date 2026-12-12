@@ -55,6 +55,47 @@ module.exports = {
 			}
 		},
 
+		// Every plugin folder of every worker, switched on and off, with size, where it came from and its git state.
+		// For the plugin catalog. list is the shorter view, grouped by plugin.
+		catalog: {
+			rest: {
+				method: "GET",
+				path: "/catalog"
+			},
+			params: { nodeId: { type: "string", optional: true } },
+			async handler(ctx) {
+				const answers = await _WORKERS.callWorkers(ctx, "worker.plugins.list", {});
+
+				return {
+					workers: answers.map(a => ({ nodeId: a.nodeId, error: a.error, plugins: a.result?.plugins || [] })),
+					plugins: answers.flatMap(a => (a.result?.plugins || []).map(p => ({ ...p, nodeId: a.nodeId })))
+				};
+			}
+		},
+
+		// Switches a plugin off (its folder becomes z_<name>) or on again. Files stay, nothing is restarted.
+		enable: {
+			rest: {
+				method: "POST",
+				path: "/enable"
+			},
+			params: { nodeId: "string", plugin: "string" },
+			async handler(ctx) {
+				return await _WORKERS.callWorker(ctx, "worker.plugins.enable", { plugin: ctx.params.plugin });
+			}
+		},
+
+		disable: {
+			rest: {
+				method: "POST",
+				path: "/disable"
+			},
+			params: { nodeId: "string", plugin: "string" },
+			async handler(ctx) {
+				return await _WORKERS.callWorker(ctx, "worker.plugins.disable", { plugin: ctx.params.plugin });
+			}
+		},
+
 		// One plugin on one worker
 		info: {
 			rest: {

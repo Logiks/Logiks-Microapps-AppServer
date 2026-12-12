@@ -7,7 +7,9 @@
 const WRITES = new Set([
 	"worker.node.restart",
 	"worker.files.putFile", "worker.files.deleteFile", "worker.files.revertFile",
-	"worker.plugins.copy", "worker.plugins.move", "worker.plugins.delete", "worker.plugins.restore",
+	"worker.plugins.copy", "worker.plugins.move", "worker.plugins.delete", "worker.plugins.restore", "worker.plugins.enable", "worker.plugins.disable",
+	"worker.install.fromRepo", "worker.install.fromUrl", "worker.install.fromArchive", "worker.install.rollback", "worker.install.gitUpdate", "worker.install.gitRollback",
+	"worker.update.apply", "worker.update.rollback",
 	"worker.jobs.start", "worker.jobs.cancel", "worker.jobs.pause", "worker.jobs.resume", "worker.jobs.retry",
 	"worker.tasks.schedule", "worker.tasks.unschedule", "worker.tasks.runNow", "worker.tasks.enable", "worker.tasks.disable"
 ]);

@@ -3,6 +3,11 @@
 const ROUTE_MAP = {};
 const MAX_ROUTE_KEYS = 500;
 
+// Bytes in and out (from the Content-Length headers, so chunked answers are not counted) and the last requests
+const TRAFFIC = { requests: 0, bytesIn: 0, bytesOut: 0, since: Date.now() };
+const RECENT = [];
+const MAX_RECENT = 200;
+
 // Query string removed, and ids (numbers, UUIDs, long hex or random-looking segments) replaced by ":id",
 // so /api/files/preview/123 and /api/files/preview/456 count as one route
 function normalizeRoutePath(path) {
@@ -81,6 +86,14 @@ module.exports = {
 		 * - DB seed
 		 * - System registration
 		 */
+		// Request statistics of this gateway since it started, by route shape. Called by admin.routes.
+		// Not exposed over HTTP.
+		routeStats: {
+			handler() {
+				return { nodeId: this.broker.nodeID, routes: this.routeStatsSummary(), traffic: { ...TRAFFIC }, recent: RECENT.slice(-MAX_RECENT) };
+			}
+		},
+
 		registerWorker: {
 			params: {
 				nodeID: "string",
@@ -389,7 +402,9 @@ module.exports = {
 				result[route] = {
 					count: s.count,
 					avgMs: Number((s.total / s.count).toFixed(2)),
-					maxMs: s.max
+					maxMs: s.max,
+					errors: s.errors || 0,
+					clientErrors: s.clientErrors || 0
 				};
 			}
 
@@ -412,7 +427,9 @@ module.exports = {
 				ROUTE_MAP[key] = {
 					count: 0,
 					total: 0,
-					max: 0
+					max: 0,
+					errors: 0,         // answered with 5xx
+					clientErrors: 0    // answered with 4xx
 				};
 			}
 
@@ -420,6 +437,14 @@ module.exports = {
 			stats.count++;
 			stats.total += data.duration;
 			stats.max = Math.max(stats.max, data.duration);
+			if (data.status >= 500) stats.errors++;
+			else if (data.status >= 400) stats.clientErrors++;
+
+			TRAFFIC.requests++;
+			TRAFFIC.bytesIn += data.bytesIn || 0;
+			TRAFFIC.bytesOut += data.bytesOut || 0;
+			RECENT.push({ time: new Date().toISOString(), method: data.method, path: String(data.path || "").substring(0, 200), status: data.status, ms: data.duration, bytesIn: data.bytesIn || 0, bytesOut: data.bytesOut || 0 });
+			if (RECENT.length > MAX_RECENT) RECENT.shift();
 		}
 	},
 };

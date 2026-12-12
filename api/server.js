@@ -453,6 +453,8 @@ module.exports = {
 										method: req.method,
 										path: redactUrl(req.url),
 										status: res?.statusCode,
+										bytesIn: Number(req.headers?.["content-length"]) || 0,
+										bytesOut: Number(res?.getHeader?.("content-length")) || 0,
 										duration
 									});
 								} catch (err) {
@@ -862,6 +864,8 @@ module.exports = {
 										method: req.method,
 										path: redactUrl(req.url),
 										status: res?.statusCode,
+										bytesIn: Number(req.headers?.["content-length"]) || 0,
+										bytesOut: Number(res?.getHeader?.("content-length")) || 0,
 										duration
 									});
 								} catch (err) {
@@ -994,6 +998,8 @@ module.exports = {
 										method: req.method,
 										path: redactUrl(req.url),
 										status: res?.statusCode,
+										bytesIn: Number(req.headers?.["content-length"]) || 0,
+										bytesOut: Number(res?.getHeader?.("content-length")) || 0,
 										duration
 									});
 								} catch (err) {
@@ -1155,6 +1161,8 @@ module.exports = {
 										method: req.method,
 										path: redactUrl(req.url),
 										status: res?.statusCode,
+										bytesIn: Number(req.headers?.["content-length"]) || 0,
+										bytesOut: Number(res?.getHeader?.("content-length")) || 0,
 										duration
 									});
 								} catch (err) {
@@ -1324,6 +1332,8 @@ module.exports = {
 										method: req.method,
 										path: redactUrl(req.url),
 										status: res?.statusCode,
+										bytesIn: Number(req.headers?.["content-length"]) || 0,
+										bytesOut: Number(res?.getHeader?.("content-length")) || 0,
 										duration
 									});
 								} catch (err) {
