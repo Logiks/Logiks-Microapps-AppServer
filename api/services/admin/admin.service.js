@@ -105,6 +105,76 @@ module.exports = {
 			}
 		},
 
+		// System stats of the cluster: CPU, RAM (total, used, available) and Node heap of every online node,
+		// and cluster totals. Each node answers for itself ($node.health), so the numbers are per machine/process.
+		stats: {
+			rest: {
+				method: "GET",
+				path: "/stats"
+			},
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				const nodes = (await ctx.call("$node.list")).filter(n => n.available);
+
+				const perNode = await Promise.all(nodes.map(async node => {
+					const type = node.id.startsWith("gateway-") ? "gateway" : (node.id.startsWith("worker-") ? "worker" : "other");
+					try {
+						const h = await ctx.call("$node.health", {}, { nodeID: node.id, timeout: 5000 });
+						const total = h.mem?.total || 0;
+						const free = h.mem?.free || 0;
+						const mem = h.process?.memory || {};
+
+						return {
+							nodeId: node.id,
+							type,
+							hostname: node.hostname,
+							cpu: {
+								cores: h.cpu?.cores,
+								load1: h.cpu?.load1,
+								load5: h.cpu?.load5,
+								load15: h.cpu?.load15,
+								utilization: h.cpu?.utilization
+							},
+							ram: {
+								total,
+								used: total - free,
+								available: free,
+								usedPercent: total ? Number(((total - free) / total * 100).toFixed(1)) : null
+							},
+							heap: {
+								total: mem.heapTotal,
+								used: mem.heapUsed,
+								rss: mem.rss,
+								external: mem.external
+							},
+							uptime: h.process?.uptime
+						};
+					} catch (err) {
+						return { nodeId: node.id, type, error: err.message };
+					}
+				}));
+
+				const ok = perNode.filter(n => !n.error);
+				const sum = fn => ok.reduce((a, n) => a + (fn(n) || 0), 0);
+
+				return {
+					status: "ok",
+					timestamp: moment().format("YYYY-MM-DD HH:mm:ss"),
+					cluster: {
+						nodes: nodes.length,
+						gateways: nodes.filter(n => n.id.startsWith("gateway-")).length,
+						workers: nodes.filter(n => n.id.startsWith("worker-")).length,
+						unreachable: perNode.length - ok.length,
+						heapUsed: sum(n => n.heap.used),
+						heapTotal: sum(n => n.heap.total),
+						rss: sum(n => n.heap.rss)
+					},
+					nodes: perNode
+				};
+			}
+		},
+
 		// Creates the missing RBAC policy rows for the caller's own app, from the policies the workers declared.
 		// It writes data, so it is a POST.
 		buildPolicy: {

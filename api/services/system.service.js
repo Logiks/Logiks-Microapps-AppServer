@@ -1,5 +1,19 @@
 "use strict";
 
+const ROUTE_MAP = {};
+const MAX_ROUTE_KEYS = 500;
+
+// Query string removed, and ids (numbers, UUIDs, long hex or random-looking segments) replaced by ":id",
+// so /api/files/preview/123 and /api/files/preview/456 count as one route
+function normalizeRoutePath(path) {
+	return String(path || "")
+		.split("?")[0]
+		.split("/")
+		.map(seg => (/^\d+$/.test(seg) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || seg.length >= 24) ? ":id" : seg)
+		.join("/")
+		.substring(0, 200);
+}
+
 // Registered workers. They are kept in Redis, so every gateway sees the same workers and a heartbeat
 // which reaches another gateway still counts. A worker which stops sending heartbeats drops out after
 // WORKER_TTL seconds. Without Redis (a single gateway in development) the local map is used.

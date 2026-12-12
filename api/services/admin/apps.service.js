@@ -5,7 +5,7 @@
 //
 // A deleted app is not erased, its folder is moved to temp/apps/ and can be restored.
 // Creating or deleting a folder does not touch applications.json. register and unregister do that, and
-// they are used at once, without a restart. domains, addDomain and removeDomain manage the domains table
+// they are used at once, without a restart. domains, addDomain, updateDomain and removeDomain manage the domains table
 // (which host name opens which app), which all gateways share.
 // An app which is still in applications.json cannot be deleted.
 //
@@ -202,6 +202,39 @@ module.exports = {
 				if (!saved || saved.status === "error") throw new LogiksError("Domain could not be saved", 500, "DOMAIN_NOT_SAVED");
 
 				return domainsChanged(ctx, "ADDED", host);
+			}
+		},
+
+		// Points a domain at another app, or blocks / unblocks it
+		updateDomain: {
+			rest: {
+				method: "POST",
+				path: "/domains/update"
+			},
+			params: {
+				host: "string",
+				appid: { type: "string", optional: true },
+				blocked: { type: "boolean", optional: true }
+			},
+			async handler(ctx) {
+				await ctx.call("admin.verifyAdmin", { level: "platform" });
+
+				const host = ctx.params.host.trim().toLowerCase();
+				const changes = {};
+				if (ctx.params.appid !== undefined) {
+					if (!APP_NAME.test(ctx.params.appid)) throw new LogiksError("Invalid app name", 400, "INVALID_APP");
+					changes.appid = ctx.params.appid;
+				}
+				if (ctx.params.blocked !== undefined) changes.blocked = ctx.params.blocked ? "true" : "false";
+				if (!Object.keys(changes).length) throw new LogiksError("Nothing to update", 400, "NOTHING_TO_UPDATE");
+
+				const known = await _DB.db_selectQ("appdb", "lgks_domains", "domain_host", { domain_host: host }, {});
+				if (!known?.results?.length) throw new LogiksError("Domain not found", 404, "DOMAIN_NOT_FOUND", { host });
+
+				const saved = await _DB.db_updateQ("appdb", "lgks_domains", { ...changes, ...MISC.generateDefaultDBRecord(ctx, true) }, { domain_host: host });
+				if (!saved || saved.status === "error") throw new LogiksError("Domain could not be updated", 500, "DOMAIN_NOT_UPDATED");
+
+				return domainsChanged(ctx, "UPDATED", host);
 			}
 		},
 

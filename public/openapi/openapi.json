@@ -3974,6 +3974,47 @@
         ]
       }
     },
+    "/api/admin/apps/domains/update": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [],
+        "summary": "admin.apps.updateDomain",
+        "operationId": "admin.apps.updateDomain",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string"
+                  },
+                  "appid": {
+                    "type": "string"
+                  },
+                  "blocked": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/admin/apps/domains/remove": {
       "post": {
         "tags": [
@@ -4751,7 +4792,7 @@
       }
     },
     "/api/admin/dev/logs": {
-      "get": {
+      "post": {
         "tags": [
           "admin"
         ],
@@ -4792,7 +4833,7 @@
       }
     },
     "/api/admin/dev/queries": {
-      "get": {
+      "post": {
         "tags": [
           "admin"
         ],
@@ -6251,6 +6292,26 @@
         "parameters": [],
         "summary": "admin.overview",
         "operationId": "admin.overview",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [],
+        "summary": "admin.stats",
+        "operationId": "admin.stats",
         "responses": {
           "200": {
             "description": "Success"

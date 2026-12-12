@@ -33,7 +33,7 @@ module.exports = {
 		// Finds risky or heavy queries (select *, no where, SQL built from variables, ...)
 		queries: {
 			rest: {
-				method: "GET",
+				method: "POST",
 				path: "/queries"
 			},
 			params: {
@@ -48,7 +48,7 @@ module.exports = {
 		// Recent lines of the PM2 log files of one worker
 		logs: {
 			rest: {
-				method: "GET",
+				method: "POST",
 				path: "/logs"
 			},
 			params: {
