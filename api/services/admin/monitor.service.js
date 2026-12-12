@@ -9,7 +9,7 @@
 
 "use strict";
 
-const SAMPLE_EVERY = 60 * 1000;
+const SAMPLE_EVERY = 60 * 1000 * 5;  // 5 minutes
 const KEEP_SAMPLES = 1440;                                  // 24 hours of minutes
 const HISTORY_KEY = "admin:monitor:history";
 const LOCK_KEY = "admin:monitor:lock";
